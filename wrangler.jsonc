@@ -13,8 +13,8 @@
       "migrations_dir": "./migrations",
     },
   ],
-  // Replace both placeholders with the ids printed by `wrangler d1 create`
-  // (docs/deployment.md). The ids are not secret.
+  // Replace both placeholders with the database ids from the Cloudflare
+  // dashboard (docs/deployment.md). The ids are not secret.
   "env": {
     "preview": {
       "d1_databases": [

@@ -2,7 +2,7 @@
 
 ## Ask a human first
 
-- Never deploy, create Cloudflare resources, run remote D1 migrations, or set `PUBLIC_LAUNCH=true` without the owner's explicit go-ahead. Public launch waits for a qualified scholar's review (`docs/content-review.md`).
+- Pushing or merging to `release` deploys to production, and so does the Rollback workflow. Never do either, otherwise deploy, create Cloudflare resources, run remote D1 migrations, or set `PUBLIC_LAUNCH=true` without the owner's explicit go-ahead. Public launch waits for a qualified scholar's review (`docs/content-review.md`).
 - Never edit `content/` (Arabic, transliteration, meanings, explanations, sources) or mark anything `verified` without a recorded human review. Never generate religious content.
 - Never commit secrets, `.dev.vars`, or learner backup files.
 

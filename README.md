@@ -78,7 +78,7 @@ Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · ts-fsrs �
 
 ## Branches
 
-`develop` is the default branch. Work happens on feature branches (V1 was built on `feat/v1`) that merge into `develop`.
+Work happens on feature branches that merge into `develop`, the default branch. Merging `develop` into `release` deploys to production and tags the version. See [releasing and rolling back](docs/deployment.md#releasing).
 
 ## Status
 

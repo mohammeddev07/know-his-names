@@ -1,0 +1,67 @@
+name: Rollback
+
+# Started by hand: builds an earlier release from its tag and deploys it to
+# production. Databases are left as they are.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to deploy, e.g. v1.0.3
+        type: string
+        required: true
+
+run-name: Rollback to ${{ inputs.tag }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Find the release
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            ! git rev-parse --verify --quiet "refs/tags/$TAG" > /dev/null; then
+            echo "::error title=Unknown release::There is no release \"$TAG\". The latest are: $(git tag --list 'v*' --sort=-version:refname | sed -n 1,10p | paste -sd ' ' -)"
+            exit 1
+          fi
+          git checkout --quiet --detach "refs/tags/$TAG"
+          # The service worker's version: GITHUB_SHA would name another commit.
+          echo "CF_PAGES_COMMIT_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build:cf
+        env:
+          NEXT_PUBLIC_SITE_URL: ${{ vars.CLOUDFLARE_SITE_URL }}
+          NEXT_PUBLIC_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+          PUBLIC_LAUNCH: ${{ vars.PUBLIC_LAUNCH || 'false' }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: out
+          path: out
+          retention-days: 1
+
+  deploy:
+    name: Production
+    needs: build
+    uses: ./.github/workflows/deploy.yml
+    with:
+      target: production
+      ref: refs/tags/${{ inputs.tag }}
+      migrate: false
+    secrets: inherit

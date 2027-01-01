@@ -25,56 +25,73 @@ people who turn on sync. Everything fits the free plan.
 
 ### First-time setup
 
-These steps create resources in your Cloudflare account, so run them yourself.
+Everything here is done in the browser. It creates resources in your Cloudflare
+account, so do it yourself. Dashboard labels were checked against Cloudflare's
+documentation on 2026-12-31.
 
-1. Sign in, then create the project. `main` is only a label here for
-   production deployments. It need not exist as a Git branch.
+**In the [Cloudflare dashboard](https://dash.cloudflare.com)**
 
-   ```bash
-   npx wrangler login
-   npx wrangler pages project create know-his-names --production-branch main
-   ```
+1. **Create the project.** Cloudflare needs a first upload, so make a folder on
+   your computer holding one file, `index.html`, with any text in it.
+   1. Open **Workers & Pages → Create application → Get started → Drag and drop
+      your files**. Don't choose to import a Git repository: that kind of
+      project builds by itself, and can't be changed to this kind later.
+   2. Name it `know-his-names`, drop the folder in, and select **Deploy site**.
+   3. Note the address it gives you. If you chose another name, change `name` in
+      `wrangler.jsonc` too.
+2. **Create two databases.** Open **D1 SQL database → Create Database** and
+   create `know-his-names-preview`, then `know-his-names-production`. Copy each
+   one's **Database ID**. Leave them empty: the workflows create the tables.
+3. **Copy your account ID** from **Workers & Pages**, under **Account Details**.
+4. **Create a token.** Open your profile icon **→ Settings → Account settings →
+   Access management → Account API tokens → Create token**. Start from scratch
+   with an account policy, and allow only **Cloudflare Pages: Edit** and
+   **D1: Edit**. Copy the token: it is shown once.
+5. **Make sync fail clearly.** In the project, open **Settings → Runtime → Fail
+   open / closed** and choose closed. Otherwise, once the daily function limit
+   is reached, sync requests are answered by the static site instead of an error.
 
-   If you choose another project name, change `name` in `wrangler.jsonc` too.
+**In the GitHub repository**
 
-2. Create a database for previews and one for production. Decline any offer to
-   edit the configuration for you.
+6. **Add the database ids.** Open `wrangler.jsonc`, select the pencil, and replace
+   `REPLACE_WITH_PREVIEW_DATABASE_ID` and `REPLACE_WITH_PRODUCTION_DATABASE_ID`.
+   Commit to a new branch and merge it into `develop`. The ids are not secret.
+7. **Add the credentials.** Under **Settings → Secrets and variables → Actions**:
 
-   ```bash
-   npx wrangler d1 create know-his-names-preview
-   npx wrangler d1 create know-his-names-production
-   ```
+   | Tab       | Name                    | Value                                             |
+   | --------- | ----------------------- | ------------------------------------------------- |
+   | Secrets   | `CLOUDFLARE_API_TOKEN`  | The token from step 4                             |
+   | Secrets   | `CLOUDFLARE_ACCOUNT_ID` | The account ID from step 3                        |
+   | Variables | `CLOUDFLARE_SITE_URL`   | The address from step 1, starting with `https://` |
 
-3. In `wrangler.jsonc`, replace `REPLACE_WITH_PREVIEW_DATABASE_ID` and
-   `REPLACE_WITH_PRODUCTION_DATABASE_ID` with the printed ids, and commit. The
-   ids are not secret.
+8. **Limit production.** Under **Settings → Environments**, create
+   `cloudflare-production`. Under **Deployment branches and tags**, choose
+   **Selected branches and tags** and add `release` and `develop` (rollbacks are
+   started from `develop`). Add yourself as a required reviewer only if you want
+   to approve each deployment by hand.
+9. **Create the release branch.** In the branch menu on the **Code** page, type
+   `release` and create it from `develop`. **This is the first release**: it
+   deploys to production and creates the first tag.
+10. **Protect the branches.** See below.
 
-4. Create the tables:
+### Branch rules
 
-   ```bash
-   npm run db:migrate:preview
-   npm run db:migrate:production
-   ```
+Without these, GitHub shows failed checks but still allows the merge. Under
+**Settings → Rules → Rulesets**, have one active ruleset for each branch:
 
-5. To deploy from GitHub, create an API token in the Cloudflare dashboard with
-   **Account → Cloudflare Pages → Edit** and **Account → D1 → Edit**. Then, in
-   the repository under **Settings → Secrets and variables → Actions**, add:
+| Setting                                    | `develop`         | `release`         |
+| ------------------------------------------ | ----------------- | ----------------- |
+| Require a pull request before merging      | On                | On                |
+| Required approvals                         | 0 if you're alone | 0 if you're alone |
+| Allowed merge methods                      | Any               | **Merge** only    |
+| Require status checks to pass              | `Ready to merge`  | `Ready to merge`  |
+| Require branches to be up to date          | On                | **Off**           |
+| Restrict deletions, and block force pushes | On                | On                |
 
-   | Kind     | Name                    | Value                                                       |
-   | -------- | ----------------------- | ----------------------------------------------------------- |
-   | Secret   | `CLOUDFLARE_API_TOKEN`  | The token                                                   |
-   | Secret   | `CLOUDFLARE_ACCOUNT_ID` | Shown on the Workers & Pages overview                       |
-   | Variable | `CLOUDFLARE_SITE_URL`   | The public address, e.g. `https://know-his-names.pages.dev` |
-
-   Also recommended: under **Settings → Environments**, create
-   `cloudflare-production`, require your approval, and limit it to `develop`.
-
-6. In the Pages project, open **Settings → Runtime** and set **Fail open /
-   closed** to closed. Otherwise, once the daily function limit is reached, sync
-   requests are answered by the static site instead of an error.
-
-Don't also connect the repository inside Cloudflare, or each push would be built
-and deployed twice.
+GitHub doesn't let you approve your own pull request, so requiring an approval
+would lock out someone working alone. `Ready to merge` can be picked once it has
+run on a pull request. `release` gets a merge commit each time that `develop`
+doesn't have, so there "up to date" would ask for a needless merge back.
 
 ### Running it locally
 
@@ -86,42 +103,64 @@ npm run preview:cf   # http://localhost:8788, with a local database in .wrangler
 No Cloudflare account is needed. `preview:cf` applies migrations to the local
 database first. `npm run test:functions` tests the vault API in the same runtime.
 
-### Deploying
+### Releasing
 
-From GitHub, with the workflow **Checks and Cloudflare deployment**:
+```text
+feature branch ──pull request──▶ develop ──pull request──▶ release ──▶ production + tag
+                 checks, preview           checks, preview             checks again
+```
 
-- **Previews** are deployed for each pull request from this repository, at
-  `pr-<number>.<project>.pages.dev`. Pull requests from forks are only checked.
-- **Production** is deployed only when you start the workflow by hand from the
-  **Actions** tab, on the default branch. It offers to apply pending migrations first.
+1. **Pull request into `develop`.** `pull-request.yml` runs lint, types, format,
+   unit, API and end-to-end tests and the Cloudflare build on the merged result.
+   `Ready to merge` passes only if all of them do. It also deploys a preview at
+   `pr-<number>.<project>.pages.dev`. Forks are checked but get no preview.
+2. **Pull request from `develop` into `release`**, merged with a merge commit.
+   `release.yml` runs the checks again, applies pending migrations, deploys to
+   production, then creates a tag and a GitHub release with notes.
 
-If something from the setup is missing, the deployment is skipped with a notice
-that says what.
+The tag comes last, so each one is a version that went live. The first is the
+version in `package.json`, and each later release adds one to the last number
+(`v1.0.0`, `v1.0.1`). For a bigger step, raise `version` in `package.json`, for
+example to `1.1.0`, in a pull request before releasing.
 
-From your computer, `NEXT_PUBLIC_SITE_URL` must be set for production:
+If something from the setup is missing, a release fails and says what. A preview
+is skipped with a notice.
+
+To deploy from your computer instead, which makes no tag, sign in with
+`npx wrangler login`, then:
 
 ```bash
 npm run deploy:cf:preview
 NEXT_PUBLIC_SITE_URL=https://example.org npm run deploy:cf:production
 ```
 
-### Migrations
-
-SQL files in `migrations/` are applied in order, once each. Apply them before
-deploying code that needs them. Until then sync answers 503 and pauses, and
-learning is unaffected. Pull requests never migrate a database: run
-`npm run db:migrate:preview` yourself when one adds a migration. Write
-migrations so the previous version of the code keeps working, or a rollback will
-break sync.
+That assumes the project's production branch in Cloudflare is called `main`. The
+workflows look the name up.
 
 ### Rolling back
 
-In the dashboard, open the project's **Deployments**, then choose **Rollback to
-this deployment** on an earlier production deployment. This restores the pages
-and the function, not the database. D1 Time Travel can restore the database to
-any minute of the last 7 days on the free plan, but it discards every sync made
-since, so use it only for real data loss. Devices keep their own progress
-either way.
+1. Find the version under **Releases** on GitHub.
+2. Open **Actions → Rollback → Run workflow**, leave the branch as `develop`,
+   enter the tag, for example `v1.0.3`, and run it.
+
+It builds that version again with the current repository variables and deploys it.
+The `release` branch doesn't change, so **the next merge into it deploys the newer
+code again**: fix or revert the problem in `develop` first.
+
+For something faster, open the project's **Deployments** in Cloudflare and choose
+**Rollback to this deployment** on an earlier production deployment.
+
+Neither changes the database. D1 Time Travel can restore it to any minute of the
+last 7 days on the free plan, but it discards every sync made since, so use it
+only for real data loss. Devices keep their own progress either way.
+
+### Migrations
+
+SQL files in `migrations/` are applied in order, once each, just before a
+deployment: to the preview database from pull requests, and to production from a
+release. All pull requests share the preview database, so once a migration has
+been in one, add a new file rather than editing it. A rollback doesn't undo
+migrations, so write them so that the previous version of the code keeps working.
 
 ### Search engines and private access
 
