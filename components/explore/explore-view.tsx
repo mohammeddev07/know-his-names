@@ -1,34 +1,46 @@
 "use client";
 
-import Link from "next/link";
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { StatusGlyph } from "@/components/learning/status-badge";
+import { useSaveName } from "@/components/names/use-save-name";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
+import { Skeleton, SkeletonHandoff } from "@/components/ui/skeleton";
 import { useProgress } from "@/hooks/use-progress";
 import { cn } from "@/lib/cn";
-import { NAMES, type DivineName } from "@/lib/content/names";
+import { NAMES } from "@/lib/content/names";
 import { matchesQuery } from "@/lib/content/search";
 import {
-  getStatus,
+  getNameStatus,
   LEARNING_STATUSES,
   STATUS_LABELS,
   type LearningStatus,
 } from "@/lib/learning/status";
+import { NameRow } from "./name-row";
 
 type Filter = LearningStatus | "all";
+const FILTERS: readonly Filter[] = ["all", ...LEARNING_STATUSES];
 
 export function ExploreView() {
-  const { cards, status: loadStatus } = useProgress();
+  const { cards, nameCards, saved, status: loadStatus } = useProgress();
+  const saveName = useSaveName();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [searchKey, setSearchKey] = useState(0);
+  const resultRef = useRef<HTMLParagraphElement>(null);
   const deferredQuery = useDeferredValue(query);
   const ready = loadStatus === "ready";
+  const loading = loadStatus === "loading";
 
   const statuses = useMemo(
     () =>
-      new Map(NAMES.map((name) => [name.id, getStatus(cards.get(name.id))])),
-    [cards],
+      new Map(
+        NAMES.map(({ id }) => [
+          id,
+          getNameStatus(nameCards.get(id), cards.get(id)),
+        ]),
+      ),
+    [cards, nameCards],
   );
 
   const counts = useMemo(() => {
@@ -44,73 +56,73 @@ export function ExploreView() {
       matchesQuery(name, deferredQuery),
   );
 
-  const filters: Filter[] = ["all", ...LEARNING_STATUSES];
+  const showAll = () => {
+    setQuery("");
+    setFilter("all");
+    // A fresh field is closed again, which brings the filters back.
+    setSearchKey((key) => key + 1);
+    // The button pressed is about to go.
+    resultRef.current?.focus({ preventScroll: true });
+  };
 
   return (
     <div>
-      <SearchField
-        label="Search the Names"
-        placeholder="Search by name, meaning or number"
-        value={query}
-        onChange={setQuery}
-      />
+      {/* The open field takes the row and the filters slide out beside it;
+          wide screens have room for both, so there the field gives way. */}
+      <div className="group flex items-center gap-2 max-lg:[&>[data-expanded=true]]:shrink-0! lg:[&>[data-expanded=true]]:shrink!">
+        <SearchField
+          key={searchKey}
+          label="Search the Names"
+          placeholder="Name, meaning or number"
+          value={query}
+          onChange={setQuery}
+          expandable={loadStatus !== "unavailable"}
+        />
+        {loadStatus !== "unavailable" && (
+          <div
+            className={cn(
+              "min-w-0 flex-1 [scrollbar-width:none] overflow-x-auto p-1 pr-8 transition-[opacity,visibility] duration-base ease-calm",
+              "[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] lg:flex-none lg:overflow-visible lg:[mask-image:none] lg:pr-1",
+              "max-lg:group-has-data-[expanded=true]:invisible max-lg:group-has-data-[expanded=true]:opacity-0",
+            )}
+          >
+            <SkeletonHandoff
+              ready={ready}
+              skeleton={<FiltersSkeleton />}
+              label="Loading your progress"
+            >
+              <Filters value={filter} counts={counts} onChange={setFilter} />
+            </SkeletonHandoff>
+          </div>
+        )}
+      </div>
 
-      {ready && (
-        <div
-          role="group"
-          aria-label="Filter by learning status"
-          className="mt-3 flex flex-wrap gap-2"
-        >
-          {filters.map((f) => {
-            const active = filter === f;
-            return (
-              <button
-                key={f}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setFilter(f)}
-                className={cn(
-                  "inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors duration-200",
-                  active
-                    ? "border-transparent bg-ink text-bg"
-                    : "border-line bg-surface text-ink-2 hover:border-line-strong hover:text-ink",
-                )}
-              >
-                {f !== "all" && <StatusGlyph status={f} className="size-3.5" />}
-                {f === "all" ? "All" : STATUS_LABELS[f]}
-                <span
-                  className={cn(
-                    "tabular-nums",
-                    active ? "text-bg/70" : "text-ink-3",
-                  )}
-                >
-                  {counts[f]}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      <p className="sr-only" role="status" aria-live="polite">
-        {visible.length === NAMES.length
-          ? ""
-          : `${visible.length} ${visible.length === 1 ? "Name" : "Names"} shown`}
+      <p
+        ref={resultRef}
+        tabIndex={-1}
+        role="status"
+        className="mt-4 text-sm text-ink-2 tabular-nums outline-none"
+      >
+        {visible.length} {visible.length === 1 ? "Name" : "Names"}
+        {filter !== "all" && ` · ${STATUS_LABELS[filter]}`}
       </p>
 
       {visible.length > 0 ? (
-        <ul className="mt-6 grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-3">
+        <ul className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-3">
           {visible.map((name) => (
-            <li key={name.id}>
-              <NameRow
-                name={name}
-                status={ready ? statuses.get(name.id) : undefined}
-              />
-            </li>
+            <NameRow
+              key={name.id}
+              name={name}
+              status={ready ? statuses.get(name.id) : undefined}
+              introduced={cards.has(name.id)}
+              saved={saved.has(name.id)}
+              loading={loading}
+              onSavedChange={saveName}
+            />
           ))}
         </ul>
       ) : (
-        <div className="mt-10 rounded-3xl border border-dashed border-line-strong px-6 py-10 text-center">
+        <div className="mt-3 rounded-3xl border border-dashed border-line-strong px-6 py-10 text-center">
           <p className="font-serif text-xl text-ink">No Names match</p>
           <p className="mx-auto mt-2 max-w-xs text-sm text-ink-2">
             {query
@@ -121,10 +133,7 @@ export function ExploreView() {
             variant="secondary"
             size="sm"
             className="mt-5"
-            onClick={() => {
-              setQuery("");
-              setFilter("all");
-            }}
+            onClick={showAll}
           >
             Show all Names
           </Button>
@@ -134,55 +143,63 @@ export function ExploreView() {
   );
 }
 
-function NameRow({
-  name,
-  status,
+function Filters({
+  value,
+  counts,
+  onChange,
 }: {
-  name: DivineName;
-  status?: LearningStatus;
+  value: Filter;
+  counts: Record<Filter, number>;
+  onChange: (filter: Filter) => void;
 }) {
   return (
-    <Link
-      href={`/names/${name.id}`}
-      className="flex min-h-[4.75rem] items-center gap-3 rounded-2xl border border-line bg-surface py-3 pr-4 pl-3 shadow-card transition-[border-color,background-color] duration-200 hover:border-line-strong hover:bg-surface-2/40 sm:gap-4 sm:pl-4"
+    <div
+      role="group"
+      aria-label="Filter by how well you know the Name"
+      className="flex w-max gap-2"
     >
-      <span className="w-7 shrink-0 text-center text-sm text-ink-3 tabular-nums">
-        {String(name.order).padStart(2, "0")}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="truncate font-medium text-ink">
-            {name.transliteration}
-          </span>
-          {status && (
+      {FILTERS.map((filter) => {
+        const active = value === filter;
+        return (
+          <button
+            key={filter}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(filter)}
+            className={cn(
+              "inline-flex h-11 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-[background-color,border-color,color,transform] duration-base ease-calm active:scale-[0.97]",
+              active
+                ? "border-transparent bg-ink text-bg"
+                : "border-line bg-surface text-ink-2 hover:border-line-strong hover:text-ink",
+            )}
+          >
+            {filter !== "all" && (
+              <StatusGlyph status={filter} className="size-3.5" />
+            )}
+            {filter === "all" ? "All" : STATUS_LABELS[filter]}
             <span
               className={cn(
-                "inline-flex shrink-0 items-center gap-1 text-xs",
-                status === "not-started"
-                  ? "text-ink-3"
-                  : "text-primary-soft-ink",
-                status === "learning" && "text-gold-ink",
+                "tabular-nums",
+                active ? "text-bg/70" : "text-ink-3",
               )}
-              title={STATUS_LABELS[status]}
             >
-              <StatusGlyph status={status} className="size-3.5" />
-              <span className="sr-only sm:not-sr-only">
-                {STATUS_LABELS[status]}
-              </span>
+              {counts[filter]}
             </span>
-          )}
-        </span>
-        <span className="mt-0.5 block text-sm leading-snug text-ink-2">
-          {name.shortMeaning}
-        </span>
-      </span>
-      <span
-        lang="ar"
-        dir="rtl"
-        className="max-w-[42%] shrink-0 text-right text-arabic-sm leading-snug text-ink"
-      >
-        {name.arabic}
-      </span>
-    </Link>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const FILTER_WIDTHS = ["w-[4.25rem]", "w-36", "w-28", "w-[7.5rem]", "w-24"];
+
+function FiltersSkeleton() {
+  return (
+    <div className="flex w-max gap-2">
+      {FILTER_WIDTHS.map((width) => (
+        <Skeleton key={width} className={cn("h-11 rounded-full!", width)} />
+      ))}
+    </div>
   );
 }

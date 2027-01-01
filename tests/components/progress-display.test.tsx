@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { StatusBadge } from "@/components/learning/status-badge";
 import { Mosaic, MosaicLegend } from "@/components/progress/mosaic";
@@ -65,20 +66,64 @@ describe("progress page", () => {
     ).toBeVisible();
   });
 
-  it("summarises statuses and lists Names needing attention", async () => {
+  it("measures Names first, and switches mosaic, counts and attention to meanings", async () => {
+    const user = userEvent.setup();
     const value = mockProgress({
       cards: cardsByName(
         reviewCard("ar-rahman", { stability: 40 }),
         reviewCard("ar-rahim", { phase: "relearning", lapses: 1 }),
       ),
+      nameCards: cardsByName(
+        reviewCard("ar-rahman", { phase: "relearning", lapses: 1 }),
+        reviewCard("ar-rahim", { stability: 40 }),
+      ),
     });
     renderWithProgress(<ProgressView />, value);
+
+    expect(screen.getByRole("radio", { name: "Names" })).toBeChecked();
+    expect(
+      screen.getByRole("heading", { name: "Names needing attention" }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: /Ar-Raḥmān/ })).toHaveAttribute(
+      "href",
+      "/names/ar-rahman",
+    );
+    expect(screen.getByText("1. Ar-Raḥmān: Learning")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: "Meanings" }));
+    expect(
+      screen.getByRole("heading", { name: "Meanings needing attention" }),
+    ).toBeVisible();
     expect(screen.getByRole("link", { name: /Ar-Raḥīm/ })).toHaveAttribute(
       "href",
       "/names/ar-rahim",
     );
+    expect(screen.queryByRole("link", { name: /Ar-Raḥmān/ })).toBeNull();
+    expect(screen.getByText("1. Ar-Raḥmān: Strong")).toBeInTheDocument();
+  });
+
+  it("forecasts and counts both kinds of card", async () => {
+    const value = mockProgress({
+      cards: cardsByName(reviewCard("ar-rahman")),
+      nameCards: cardsByName(reviewCard("ar-rahman")),
+      loadHistory: async () =>
+        (["meaning", "name"] as const).map((type) => ({
+          id: type,
+          cardId: `ar-rahman:${type}`,
+          reviewedAt: new Date().toISOString(),
+          rating: "good",
+          previousState: reviewCard("ar-rahman").schedule,
+          resultingState: reviewCard("ar-rahman").schedule,
+        })),
+    });
+    renderWithProgress(<ProgressView />, value);
+    const upcoming = screen.getByRole("list", { name: "Reviews coming up" });
+    expect(upcoming).toHaveTextContent("Today: 2 reviews");
     expect(
-      await screen.findByText(/You studied on 0 of the last 14 days/),
+      await screen.findByText(/You studied on 1 of the last 14 days/),
     ).toBeVisible();
+    expect(screen.getByRole("list", { name: "Recent days" })).toHaveTextContent(
+      /: 2 reviews$/,
+    );
   });
 });

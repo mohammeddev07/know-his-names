@@ -16,10 +16,12 @@ import { Ornament } from "./ornament";
 import { PairingNote } from "./pairing-note";
 import { RatingControls } from "./rating-controls";
 import {
+  AskingFor,
   SessionFrame,
   sessionCardClass,
   type SessionFrameProps,
 } from "./session-frame";
+import { SwipeToRate } from "./swipe-to-rate";
 
 interface RecallStepProps {
   name: DivineName;
@@ -69,6 +71,7 @@ export function RecallStep({
             now={now}
             onRate={onRate}
             disabled={busy}
+            swipeable
           />
         ) : (
           <div>
@@ -86,34 +89,37 @@ export function RecallStep({
         )
       }
     >
-      <article
-        ref={cardRef}
-        tabIndex={-1}
-        aria-roledescription="recall card"
-        className={cn(sessionCardClass, "animate-reveal")}
-      >
-        <NameDisplay
-          as="h1"
-          name={name}
-          showTransliteration={showTransliteration}
-        />
-        <Ornament className="my-6" />
-        {revealed ? (
-          <div className="animate-reveal">
-            <p className="font-serif text-[1.75rem] leading-[1.15] text-balance text-ink sm:text-[2rem]">
-              {name.shortMeaning}
-            </p>
-            <div className="mt-6">
-              <Explanation text={name.explanation} />
-              <PairingNote name={name} centered />
+      <SwipeToRate revealed={revealed} busy={busy} onRate={onRate}>
+        <article
+          ref={cardRef}
+          tabIndex={-1}
+          aria-roledescription="recall card"
+          className={cn(sessionCardClass, "animate-reveal")}
+        >
+          <AskingFor cardType="meaning" />
+          <NameDisplay
+            as="h1"
+            name={name}
+            showTransliteration={showTransliteration}
+          />
+          <Ornament className="my-6" />
+          {revealed ? (
+            <div className="animate-reveal">
+              <p className="font-serif text-[1.75rem] leading-[1.15] text-balance text-ink sm:text-[2rem]">
+                {name.shortMeaning}
+              </p>
+              <div className="mt-6">
+                <Explanation text={name.explanation} />
+                <PairingNote name={name} centered />
+              </div>
             </div>
-          </div>
-        ) : (
-          <p className="py-2 font-serif text-xl text-ink-2 italic">
-            What does this Name mean?
-          </p>
-        )}
-      </article>
+          ) : (
+            <p className="py-2 font-serif text-xl text-ink-2 italic">
+              What does this Name mean?
+            </p>
+          )}
+        </article>
+      </SwipeToRate>
     </SessionFrame>
   );
 }

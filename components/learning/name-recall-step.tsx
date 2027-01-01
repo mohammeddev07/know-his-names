@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkmark } from "@/components/ui/checkmark";
 import { useShortcuts } from "@/hooks/use-shortcuts";
 import type { DivineName } from "@/lib/content/names";
 import { cn } from "@/lib/cn";
 import { buildChoices, ratingForChoice } from "@/lib/learning/choices";
-import type { NameAnswerStyle } from "@/lib/learning/types";
+import type { AnswerStyle } from "@/lib/learning/types";
 import {
   REVIEW_RATINGS,
   type RatingPreview,
@@ -18,23 +19,30 @@ import { Ornament } from "./ornament";
 import { PairingNote } from "./pairing-note";
 import { RatingControls } from "./rating-controls";
 import {
+  AskingFor,
   SessionFrame,
   sessionCardClass,
   type SessionFrameProps,
 } from "./session-frame";
+import { SwipeToRate } from "./swipe-to-rate";
 
 export interface NameRecallStepProps {
   name: DivineName;
   /** Names the learner has met; distractors are drawn from these. */
   introduced: readonly DivineName[];
-  answerStyle: NameAnswerStyle;
+  answerStyle: AnswerStyle;
   frame: Omit<SessionFrameProps, "children" | "footer">;
   showTransliteration: boolean;
   preview: RatingPreview | null;
   now: Date;
   busy: boolean;
-  onRate: (rating: ReviewRating) => void;
+  /** Also told how it was answered, as a choice can fall back to reveal. */
+  onRate: (rating: ReviewRating, answerStyle: AnswerStyle) => void;
 }
+
+type CardProps = Omit<NameRecallStepProps, "onRate"> & {
+  onRate: (rating: ReviewRating) => void;
+};
 
 /**
  * The Name card: the meaning is shown and the learner works out the Name,
@@ -48,16 +56,23 @@ export function NameRecallStep(props: NameRecallStepProps) {
       ? buildChoices(props.name, props.introduced)
       : null,
   );
+  const { onRate } = props;
+  const style: AnswerStyle = options ? "choice" : "reveal";
+  const rate = useCallback(
+    (rating: ReviewRating) => onRate(rating, style),
+    [onRate, style],
+  );
   return options ? (
-    <ChoiceCard {...props} options={options} />
+    <ChoiceCard {...props} onRate={rate} options={options} />
   ) : (
-    <RevealCard {...props} />
+    <RevealCard {...props} onRate={rate} />
   );
 }
 
 function Question({ name }: { name: DivineName }) {
   return (
     <>
+      <AskingFor cardType="name" />
       <p className="font-serif text-xl text-ink-2 italic">
         Which Name is this?
       </p>
@@ -75,7 +90,7 @@ function ChoiceCard({
   showTransliteration,
   busy,
   onRate,
-}: NameRecallStepProps & { options: DivineName[] }) {
+}: CardProps & { options: DivineName[] }) {
   const [picked, setPicked] = useState<DivineName | null>(null);
   const footerRef = useRef<HTMLDivElement>(null);
   const correct = picked?.id === name.id;
@@ -148,7 +163,7 @@ function ChoiceCard({
                 disabled={busy || picked !== null}
                 onClick={() => choose(option)}
                 className={cn(
-                  "flex min-h-16 flex-col items-center justify-center rounded-2xl border px-4 py-3 transition-colors duration-200 ease-calm",
+                  "flex min-h-16 flex-col items-center justify-center rounded-2xl border px-4 py-3 transition-colors duration-base ease-calm",
                   "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus)",
                   !picked &&
                     "border-line bg-surface hover:border-line-strong hover:bg-surface-2",
@@ -186,10 +201,11 @@ function ChoiceCard({
             <p
               aria-hidden="true"
               className={cn(
-                "font-medium",
+                "flex items-center justify-center gap-2 font-medium",
                 correct ? "text-primary-soft-ink" : "text-danger",
               )}
             >
+              {correct && <Checkmark size={24} />}
               {feedback}
             </p>
             <div className="mt-4">
@@ -211,7 +227,7 @@ function RevealCard({
   now,
   busy,
   onRate,
-}: NameRecallStepProps) {
+}: CardProps) {
   const [revealed, setRevealed] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
 
@@ -240,6 +256,7 @@ function RevealCard({
             now={now}
             onRate={onRate}
             disabled={busy}
+            swipeable
           />
         ) : (
           <div>
@@ -257,32 +274,34 @@ function RevealCard({
         )
       }
     >
-      <article
-        ref={cardRef}
-        tabIndex={-1}
-        aria-roledescription="recall card"
-        className={cn(sessionCardClass, "animate-reveal")}
-      >
-        <Question name={name} />
-        <Ornament className="my-6" />
-        {revealed ? (
-          <div className="animate-reveal">
-            <NameDisplay
-              name={name}
-              size="lg"
-              showTransliteration={showTransliteration}
-            />
-            <div className="mt-6">
-              <Explanation text={name.explanation} />
-              <PairingNote name={name} centered />
+      <SwipeToRate revealed={revealed} busy={busy} onRate={onRate}>
+        <article
+          ref={cardRef}
+          tabIndex={-1}
+          aria-roledescription="recall card"
+          className={cn(sessionCardClass, "animate-reveal")}
+        >
+          <Question name={name} />
+          <Ornament className="my-6" />
+          {revealed ? (
+            <div className="animate-reveal">
+              <NameDisplay
+                name={name}
+                size="lg"
+                showTransliteration={showTransliteration}
+              />
+              <div className="mt-6">
+                <Explanation text={name.explanation} />
+                <PairingNote name={name} centered />
+              </div>
             </div>
-          </div>
-        ) : (
-          <p className="py-2 font-serif text-xl text-ink-2 italic">
-            Can you recall the Name?
-          </p>
-        )}
-      </article>
+          ) : (
+            <p className="py-2 font-serif text-xl text-ink-2 italic">
+              Can you recall the Name?
+            </p>
+          )}
+        </article>
+      </SwipeToRate>
     </SessionFrame>
   );
 }

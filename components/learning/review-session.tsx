@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ButtonLink, Button } from "@/components/ui/button";
 import { useNow } from "@/hooks/use-now";
 import { useProgress, type ProgressContextValue } from "@/hooks/use-progress";
@@ -9,18 +9,23 @@ import { getNameById, NAMES } from "@/lib/content/names";
 import { formatDue } from "@/lib/learning/dates";
 import { getDueCards, nextDueDate } from "@/lib/learning/progress";
 import {
+  bothCards,
+  cardsInMode,
   completeRecall,
+  countReviews,
   currentStep,
   isSessionComplete,
   remainingNewToday,
+  resolveAnswerStyle,
   selectNewNames,
   selectReviewSteps,
   sessionLength,
   shouldRepeatInSession,
   startReviewSession,
+  type ReviewTarget,
   type SessionState,
 } from "@/lib/learning/session";
-import type { ReviewMode } from "@/lib/learning/types";
+import type { AnswerStyle, ReviewMode } from "@/lib/learning/types";
 import type { ReviewRating } from "@/lib/srs/types";
 import { ModePicker } from "./mode-picker";
 import { NameRecallStep } from "./name-recall-step";
@@ -40,9 +45,7 @@ function planSession(
 ): SessionState {
   if (requestedId) {
     return startReviewSession(
-      progress.cards.has(requestedId)
-        ? [{ nameId: requestedId, cardType: "meaning" }]
-        : [],
+      progress.cards.has(requestedId) ? bothCards(requestedId) : [],
     );
   }
   return startReviewSession(planSteps(progress, now));
@@ -64,9 +67,17 @@ export function ReviewSession() {
   const progress = useProgress();
   const now = useNow();
   const [session, setSession] = useState<SessionState | null>(null);
+  const [practised, setPractised] = useState<ReviewTarget[]>([]);
+  // A tap, a key and a swipe can all arrive before the busy state renders, so
+  // the first one holds this until the screen has moved on or can be retried.
+  const answering = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
+
+  useEffect(() => {
+    if (!busy) answering.current = false;
+  });
 
   const active =
     session ??
@@ -75,17 +86,20 @@ export function ReviewSession() {
       : null);
   const step = active ? currentStep(active) : undefined;
 
-  const onRate = (rating: ReviewRating) => {
+  const onRate = (rating: ReviewRating, answerStyle?: AnswerStyle) => {
     if (!active || step?.kind !== "recall") return;
+    if (answering.current) return;
+    answering.current = true;
     setBusy(true);
     setError(null);
     progress
-      .review(step.nameId, rating, step.cardType)
+      .review(step.nameId, rating, step.cardType, answerStyle)
       .then((result) => {
         const at = new Date();
         const nextDue = new Date(result.next.due);
         const repeat = shouldRepeatInSession(nextDue, at);
         setSession(completeRecall(active, rating, repeat));
+        setPractised((prev) => [...prev, step]);
         setStatus(
           repeat
             ? "You'll see this Name again shortly."
@@ -111,11 +125,21 @@ export function ReviewSession() {
 
   if (isSessionComplete(active)) {
     if (!session) return <NothingToReview requestedId={requestedId} />;
-    const moreDue = planSteps(progress, now).length;
+    const { reviewMode } = progress.preferences;
+    const moreDue = countReviews(
+      progress.cards,
+      progress.nameCards,
+      reviewMode,
+      progress.preferences,
+      now,
+    );
     return (
       <SessionSummary
         session={active}
-        nextDue={nextDueDate(progress.cards.values())}
+        practised={practised}
+        nextDue={nextDueDate(
+          cardsInMode(progress.cards, progress.nameCards, reviewMode),
+        )}
         now={now}
         actions={
           <>
@@ -125,6 +149,7 @@ export function ReviewSession() {
                 block
                 onClick={() => {
                   setSession(null);
+                  setPractised([]);
                   setStatus("");
                 }}
               >
@@ -169,7 +194,6 @@ export function ReviewSession() {
     preview: progress.preview(step.nameId, step.cardType),
     now,
     busy,
-    onRate,
   };
   const key = `${active.completed}-${step.nameId}-${step.cardType}`;
 
@@ -178,10 +202,14 @@ export function ReviewSession() {
       key={key}
       {...common}
       introduced={NAMES.filter((n) => progress.cards.has(n.id))}
-      answerStyle={progress.preferences.nameAnswerStyle}
+      answerStyle={resolveAnswerStyle(
+        progress.preferences.nameAnswerStyle,
+        progress.nameCards.get(step.nameId),
+      )}
+      onRate={onRate}
     />
   ) : (
-    <RecallStep key={key} {...common} />
+    <RecallStep key={key} {...common} onRate={(rating) => onRate(rating)} />
   );
 }
 
@@ -208,10 +236,9 @@ function NothingToReview({ requestedId }: { requestedId: string | null }) {
   // Only the cards this mode schedules count towards "next review". In Name
   // mode, meaning reviews may still be waiting, so say so rather than "now".
   const { reviewMode } = progress.preferences;
-  const nextDue = nextDueDate([
-    ...(reviewMode === "name" ? [] : progress.cards.values()),
-    ...(reviewMode === "meaning" ? [] : progress.nameCards.values()),
-  ]);
+  const nextDue = nextDueDate(
+    cardsInMode(progress.cards, progress.nameCards, reviewMode),
+  );
   const meaningWaiting =
     reviewMode === "name"
       ? getDueCards(progress.cards.values(), now).length

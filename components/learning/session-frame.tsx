@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { cn } from "@/lib/cn";
+import type { CardType } from "@/lib/learning/types";
 
 export interface SessionFrameProps {
   label: string;
@@ -36,7 +37,7 @@ export function SessionFrame({
         <Link
           href="/"
           aria-label="End session"
-          className="-ml-2 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors duration-200 hover:bg-surface-2 hover:text-ink"
+          className="-ml-2 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors duration-base hover:bg-surface-2 hover:text-ink"
         >
           <X aria-hidden="true" className="size-5" />
         </Link>
@@ -71,6 +72,22 @@ export function SessionFrame({
         {footer && <div className="mt-auto pt-4 md:mt-4">{footer}</div>}
       </div>
     </div>
+  );
+}
+
+/** Says which side of the card is being asked for, before anything else. */
+export function AskingFor({ cardType }: { cardType: CardType }) {
+  return (
+    <p
+      className={cn(
+        "mb-4 inline-flex rounded-full px-3 py-1 text-xs font-medium",
+        cardType === "name"
+          ? "bg-primary-soft text-primary-soft-ink"
+          : "bg-surface-3 text-ink",
+      )}
+    >
+      {cardType === "name" ? "Recall the Name" : "Recall the meaning"}
+    </p>
   );
 }
 

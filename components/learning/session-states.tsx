@@ -4,7 +4,9 @@ import type { ReactNode } from "react";
 import { StarMark } from "@/components/ui/star";
 
 interface SessionMessageProps {
-  title: string;
+  title: ReactNode;
+  /** Replaces the star above the title. */
+  icon?: ReactNode;
   children?: ReactNode;
   actions?: ReactNode;
 }
@@ -12,6 +14,7 @@ interface SessionMessageProps {
 /** Full-screen message inside the focus layout: empty, complete, or error. */
 export function SessionMessage({
   title,
+  icon = <StarMark className="size-12 text-primary" />,
   children,
   actions,
 }: SessionMessageProps) {
@@ -21,14 +24,14 @@ export function SessionMessage({
         <Link
           href="/"
           aria-label="Close"
-          className="-ml-2 inline-flex size-11 items-center justify-center rounded-full text-ink-2 transition-colors duration-200 hover:bg-surface-2 hover:text-ink"
+          className="-ml-2 inline-flex size-11 items-center justify-center rounded-full text-ink-2 transition-colors duration-base hover:bg-surface-2 hover:text-ink"
         >
           <X aria-hidden="true" className="size-5" />
         </Link>
       </div>
       <div className="flex flex-1 flex-col md:justify-center">
         <div className="flex flex-1 animate-rise flex-col items-center justify-center py-8 text-center md:flex-none">
-          <StarMark className="size-12 text-primary" />
+          {icon}
           <h1 className="mt-6 font-serif text-[2.25rem] leading-[1.1] tracking-[-0.01em] text-balance text-ink">
             {title}
           </h1>
