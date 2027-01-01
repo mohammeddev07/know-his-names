@@ -3,6 +3,7 @@ import { Hanken_Grotesk, Newsreader, Scheherazade_New } from "next/font/google";
 import { ProgressProvider } from "@/components/providers/progress-provider";
 import { OfflineNotice } from "@/components/pwa/offline-notice";
 import { ServiceWorkerRegistration } from "@/components/pwa/service-worker-registration";
+import { ToastProvider } from "@/components/ui/toast";
 import { assertValidContent } from "@/lib/content/validate";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
 import { THEME_COLORS, themeInitScript } from "@/lib/theme";
@@ -82,7 +83,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body>
-        <ProgressProvider>{children}</ProgressProvider>
+        <ProgressProvider>
+          <ToastProvider>{children}</ToastProvider>
+        </ProgressProvider>
         <OfflineNotice />
         <ServiceWorkerRegistration />
       </body>

@@ -27,6 +27,14 @@
   --gold-soft: #f2e9d4;
   --danger: #a3473b;
   --danger-soft: #f6e5e0;
+  --success: #35702f;
+  --success-ink: #fbfdf7;
+  --success-soft: #e5eedd;
+  --progress: #2a638f;
+  --progress-ink: #f7fbff;
+  --progress-soft: #e0eaf3;
+  --progress-track: #1d4666;
+  --knob: #fffdf8;
   --focus: #0e5a44;
   --header-bg: rgb(246 243 235 / 0.84);
   --hero: #0e5a44;
@@ -41,6 +49,15 @@
   --shadow-raised:
     0 1px 0 rgb(255 255 255 / 0.14) inset, 0 1px 2px rgb(10 50 38 / 0.18),
     0 10px 24px -14px rgb(10 50 38 / 0.5);
+  --shadow-lift:
+    0 2px 4px rgb(29 35 32 / 0.06), 0 18px 40px -12px rgb(29 35 32 / 0.34);
+  --shadow-knob: 0 1px 3px rgb(0 0 0 / 0.25);
+
+  /* Mirrored in seconds by lib/motion.ts for JavaScript-driven motion. */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+  --duration-ink: 480ms;
 }
 
 :root[data-theme="dark"] {
@@ -64,6 +81,14 @@
   --gold-soft: #2b2718;
   --danger: #e59487;
   --danger-soft: #3a211d;
+  --success: #93cc85;
+  --success-ink: #0b150a;
+  --success-soft: #1f301c;
+  --progress: #7fb5de;
+  --progress-ink: #08131c;
+  --progress-soft: #182a39;
+  --progress-track: #b4d5ee;
+  --knob: #fffdf8;
   --focus: #8ad6b5;
   --header-bg: rgb(14 21 18 / 0.82);
   --hero: #163b30;
@@ -74,6 +99,8 @@
   --hero-motif: #c9a964;
   --shadow-card: 0 1px 0 rgb(255 255 255 / 0.02) inset;
   --shadow-raised: 0 1px 0 rgb(255 255 255 / 0.18) inset;
+  --shadow-lift:
+    0 1px 0 rgb(255 255 255 / 0.05) inset, 0 18px 40px -12px rgb(0 0 0 / 0.7);
 }
 
 @theme inline {
@@ -96,6 +123,14 @@
   --color-gold-soft: var(--gold-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-success: var(--success);
+  --color-success-ink: var(--success-ink);
+  --color-success-soft: var(--success-soft);
+  --color-progress: var(--progress);
+  --color-progress-ink: var(--progress-ink);
+  --color-progress-soft: var(--progress-soft);
+  --color-progress-track: var(--progress-track);
+  --color-knob: var(--knob);
   --color-hero: var(--hero);
   --color-hero-ink: var(--hero-ink);
   --color-hero-ink-2: var(--hero-ink-2);
@@ -104,6 +139,12 @@
   --color-hero-motif: var(--hero-motif);
   --shadow-card: var(--shadow-card);
   --shadow-raised: var(--shadow-raised);
+  --shadow-lift: var(--shadow-lift);
+  --shadow-knob: var(--shadow-knob);
+  --transition-duration-fast: var(--duration-fast);
+  --transition-duration-base: var(--duration-base);
+  --transition-duration-slow: var(--duration-slow);
+  --transition-duration-ink: var(--duration-ink);
 }
 
 @theme {
@@ -126,9 +167,12 @@
 
   --ease-calm: cubic-bezier(0.22, 0.7, 0.2, 1);
 
-  --animate-rise: rise 220ms var(--ease-calm) both;
-  --animate-fade: fade 200ms var(--ease-calm) both;
-  --animate-reveal: reveal 240ms var(--ease-calm) both;
+  --animate-rise: rise var(--duration-base) var(--ease-calm) both;
+  --animate-fade: fade var(--duration-base) var(--ease-calm) both;
+  --animate-reveal: reveal var(--duration-base) var(--ease-calm) both;
+  --animate-menu: menu var(--duration-base) var(--ease-calm) both;
+  --animate-toast: toast var(--duration-slow) var(--ease-calm) backwards;
+  --animate-indeterminate: indeterminate 1400ms ease-in-out infinite;
 
   @keyframes rise {
     from {
@@ -148,6 +192,35 @@
       opacity: 1;
     }
   }
+  @keyframes menu {
+    from {
+      opacity: 0;
+      transform: scale(0.9);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  /* Uses translate, leaving transform free to place the toast in its pile. */
+  @keyframes toast {
+    from {
+      opacity: 0;
+      translate: 0 16px;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+  @keyframes indeterminate {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
+    }
+  }
   @keyframes reveal {
     from {
       opacity: 0;
@@ -164,6 +237,8 @@
 
 @layer base {
   html {
+    /* Cards dragged past the edge must not make the page scroll sideways. */
+    overflow-x: clip;
     background-color: var(--bg);
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
@@ -205,6 +280,134 @@
     background: rgb(12 18 15 / 0.45);
     backdrop-filter: blur(2px);
   }
+}
+
+@layer components {
+  /*
+   * Odometer: the rolling strip is generated content, so the only digits in
+   * the document are the real value. clip-path keeps the text baseline, which
+   * overflow: hidden would move.
+   */
+  .odometer-digit {
+    position: relative;
+    display: inline-block;
+    line-height: 1.2;
+    clip-path: inset(0);
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+  .odometer-digit::before {
+    content: "0";
+    visibility: hidden;
+  }
+  .odometer-digit::after {
+    content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9";
+    position: absolute;
+    inset: 0 auto auto 0;
+    white-space: pre;
+    transform: translateY(calc(var(--digit) * -10%));
+    transition: transform var(--duration-slow) var(--ease-calm);
+  }
+
+  /* DecodeText: scrambled letters are drawn over the real, invisible text. */
+  .decode-text:has(> [data-scramble]) > :first-child {
+    -webkit-text-fill-color: transparent;
+  }
+  [data-scramble]::after {
+    content: attr(data-scramble);
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+
+  .skeleton {
+    background-color: var(--surface-3);
+    background-image: linear-gradient(
+      100deg,
+      transparent 30%,
+      var(--surface-2) 50%,
+      transparent 70%
+    );
+    background-size: 250% 100%;
+    background-position: 130% 0;
+    animation: shimmer 1600ms linear infinite;
+  }
+
+  /* One soft edge sweeps across: the skeleton leaves as the content arrives. */
+  .handoff-in,
+  .handoff-out {
+    mask-size: 300% 100%;
+    animation: handoff var(--duration-slow) var(--ease-calm) both;
+  }
+  .handoff-in {
+    mask-image: linear-gradient(to right, black 34%, transparent 66%);
+  }
+  .handoff-out {
+    mask-image: linear-gradient(to right, transparent 34%, black 66%);
+  }
+
+  .checkmark-circle,
+  .checkmark-tick {
+    stroke-dasharray: 1;
+    animation: draw var(--duration-base) var(--ease-calm) both;
+  }
+  .checkmark-tick {
+    animation-delay: var(--duration-base);
+  }
+
+  /* Holds space for a label that is not showing, so the width never jumps. */
+  [data-ghost]::after {
+    content: attr(data-ghost);
+    visibility: hidden;
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 130% 0;
+  }
+  to {
+    background-position: -70% 0;
+  }
+}
+@keyframes handoff {
+  from {
+    mask-position: 100% 0;
+  }
+  to {
+    mask-position: 0 0;
+  }
+}
+@keyframes draw {
+  from {
+    opacity: 0;
+    stroke-dashoffset: 1;
+  }
+  1% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+}
+
+/*
+ * Ink theme change: lib/theme.ts grows a circle of the new theme over a
+ * snapshot of the old one. Element transitions are off meanwhile, so colours
+ * don't also fade inside the circle.
+ */
+:root[data-ink] *,
+:root[data-ink] *::before,
+:root[data-ink] *::after {
+  transition: none !important;
+}
+:root[data-ink]::view-transition {
+  pointer-events: none;
+}
+:root[data-ink]::view-transition-old(root),
+:root[data-ink]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
 }
 
 @media (prefers-reduced-motion: reduce) {

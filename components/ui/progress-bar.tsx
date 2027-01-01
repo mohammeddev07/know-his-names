@@ -28,7 +28,7 @@ export function ProgressBar({
       )}
     >
       <div
-        className="h-full rounded-full bg-primary transition-[width] duration-250 ease-calm"
+        className="h-full rounded-full bg-primary transition-[width] duration-base ease-calm"
         style={{ width: `${percent}%` }}
       />
     </div>
