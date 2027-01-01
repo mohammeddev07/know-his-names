@@ -1,8 +1,9 @@
-import type {
-  CardState,
-  ReviewEvent,
-  SavedName,
-  UserPreferences,
+import {
+  DEFAULT_PREFERENCES,
+  type CardState,
+  type ReviewEvent,
+  type SavedName,
+  type UserPreferences,
 } from "@/lib/learning/types";
 import type { ProgressSnapshot } from "./progress-repository";
 
@@ -103,6 +104,10 @@ function newerPreferences(a: Preferences, b: Preferences): Preferences {
   const aTime = a.preferencesUpdatedAt ?? "";
   const bTime = b.preferencesUpdatedAt ?? "";
   if (aTime !== bTime) return aTime > bTime ? a : b;
+  // Neither is dated, so they predate sync: a learner's choice beats defaults.
+  const aDefault = !sharedPreferencesDiffer(a.preferences, DEFAULT_PREFERENCES);
+  const bDefault = !sharedPreferencesDiffer(b.preferences, DEFAULT_PREFERENCES);
+  if (aDefault !== bDefault) return aDefault ? b : a;
   const shared = ({ preferences }: Preferences) =>
     canonical({ ...preferences, theme: null });
   return shared(a) >= shared(b) ? a : b;

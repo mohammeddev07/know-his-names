@@ -55,7 +55,8 @@ export interface ProgressRepository {
   saveRecitationDraft(draft: RecitationDraft | null): Promise<void>;
   /** My list, including removed entries. */
   getSaved(): Promise<SavedName[]>;
-  putSaved(entries: readonly SavedName[]): Promise<void>;
+  /** Returns the entries as saved, each dated after the one it replaces. */
+  putSaved(entries: readonly SavedName[]): Promise<SavedName[]>;
   getSyncSettings(): Promise<SyncSettings | null>;
   saveSyncSettings(settings: SyncSettings | null): Promise<void>;
   /**
@@ -84,6 +85,10 @@ export interface ProgressRepository {
   replaceAll(snapshot: ProgressSnapshot): Promise<void>;
   /** When the progress kept by the last replaceAll() was saved, if any. */
   getRollbackSavedAt(): Promise<string | null>;
+  /**
+   * Swaps the kept progress with the current progress, so this can be undone
+   * too. Turns sync off, for the same reason as replaceAll().
+   */
   restoreRollback(): Promise<void>;
 }
 

@@ -119,6 +119,18 @@ describe("mergeSnapshots", () => {
     );
   });
 
+  it("prefers an undated choice over defaults", () => {
+    const chosen = snapshot({
+      preferences: { ...DEFAULT_PREFERENCES, newNamesPerDay: 1 },
+    });
+    for (const merged of [
+      mergeSnapshots(chosen, snapshot()),
+      mergeSnapshots(snapshot(), chosen),
+    ]) {
+      expect(merged.preferences.newNamesPerDay).toBe(1);
+    }
+  });
+
   it("keeps this device's theme", () => {
     const dark = snapshot({
       preferences: { ...DEFAULT_PREFERENCES, theme: "dark" },
@@ -174,6 +186,31 @@ describe("repository sync storage", () => {
     await repo.restoreRollback();
     expect(await repo.getSaved()).toHaveLength(2);
     expect((await repo.getSyncSettings())?.enabled).toBe(false);
+  });
+
+  it("turns sync off when going back, so the two aren't mixed", async () => {
+    await repo.replaceAll(snapshot());
+    await repo.saveSyncSettings(on);
+    await repo.restoreRollback();
+    expect(await repo.getSyncSettings()).toMatchObject({
+      enabled: false,
+      offReason: "import",
+    });
+  });
+
+  it("dates a change after the one it replaces, whatever the clock says", async () => {
+    const ahead = new Date(Date.now() + 300_000).toISOString();
+    const entry = { nameId: "a", saved: true, updatedAt: ahead };
+    await repo.putSaved([entry]);
+    const [removed] = await repo.putSaved([
+      { ...entry, saved: false, updatedAt: new Date().toISOString() },
+    ]);
+    expect(removed.updatedAt > ahead).toBe(true);
+    const merged = mergeSnapshots(
+      await repo.exportSnapshot(),
+      snapshot({ saved: [entry] }),
+    );
+    expect(merged.saved[0].saved).toBe(false);
   });
 
   it("dates only preference changes that sync", async () => {

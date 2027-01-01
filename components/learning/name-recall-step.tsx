@@ -38,6 +38,8 @@ export interface NameRecallStepProps {
   busy: boolean;
   /** Also told how it was answered, as a choice can fall back to reveal. */
   onRate: (rating: ReviewRating, answerStyle: AnswerStyle) => void;
+  /** The learner has seen the answer, so the card must now stay. */
+  onAnswer?: () => void;
 }
 
 type CardProps = Omit<NameRecallStepProps, "onRate"> & {
@@ -90,37 +92,41 @@ function ChoiceCard({
   showTransliteration,
   busy,
   onRate,
+  onAnswer,
 }: CardProps & { options: DivineName[] }) {
   const [picked, setPicked] = useState<DivineName | null>(null);
+  const cardRef = useRef<HTMLElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
   const correct = picked?.id === name.id;
   const feedback = correct
     ? "That's right."
     : `Not quite. This is ${name.transliteration}.`;
 
-  // The options disable once answered, so move focus to Continue.
+  // Start at the question. The options disable once answered, so then move
+  // focus to Continue.
   useEffect(() => {
-    if (picked) {
-      footerRef.current
-        ?.querySelector("button")
-        ?.focus({ preventScroll: true });
-    }
+    const target = picked
+      ? footerRef.current?.querySelector("button")
+      : cardRef.current;
+    target?.focus({ preventScroll: true });
   }, [picked]);
 
-  const choose = (option: DivineName) => {
-    if (picked || busy) return;
-    setPicked(option);
-  };
+  const choose = useCallback(
+    (option: DivineName) => {
+      if (picked || busy) return;
+      setPicked(option);
+      onAnswer?.();
+    },
+    [picked, busy, onAnswer],
+  );
 
   const shortcuts = useMemo(() => {
     const map: Record<string, () => void> = {};
     options.forEach((option, i) => {
-      map[String(i + 1)] = () => {
-        if (!picked && !busy) setPicked(option);
-      };
+      map[String(i + 1)] = () => choose(option);
     });
     return map;
-  }, [options, picked, busy]);
+  }, [options, choose]);
   useShortcuts(shortcuts, !busy);
 
   return (
@@ -146,7 +152,12 @@ function ChoiceCard({
         )
       }
     >
-      <article className={cn(sessionCardClass, "animate-reveal")}>
+      <article
+        ref={cardRef}
+        tabIndex={-1}
+        aria-roledescription="recall card"
+        className={cn(sessionCardClass, "animate-reveal")}
+      >
         <Question name={name} />
         <Ornament className="my-6" />
         <div
@@ -227,23 +238,29 @@ function RevealCard({
   now,
   busy,
   onRate,
+  onAnswer,
 }: CardProps) {
   const [revealed, setRevealed] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
 
   useEffect(() => cardRef.current?.focus({ preventScroll: true }), [revealed]);
 
+  const reveal = useCallback(() => {
+    setRevealed(true);
+    onAnswer?.();
+  }, [onAnswer]);
+
   const shortcuts = useMemo(() => {
     const map: Record<string, () => void> = {};
     if (!revealed) {
-      map.Enter = map[" "] = () => setRevealed(true);
+      map.Enter = map[" "] = reveal;
     } else {
       REVIEW_RATINGS.forEach((rating, i) => {
         map[String(i + 1)] = () => onRate(rating);
       });
     }
     return map;
-  }, [revealed, onRate]);
+  }, [revealed, reveal, onRate]);
   useShortcuts(shortcuts, !busy);
 
   return (
@@ -260,7 +277,15 @@ function RevealCard({
           />
         ) : (
           <div>
-            <Button size="lg" block onClick={() => setRevealed(true)}>
+            <Button
+              size="lg"
+              block
+              onClick={(event) => {
+                // The second half of a double click on a rating, which would
+                // otherwise reveal the next answer.
+                if (event.detail <= 1) reveal();
+              }}
+            >
               Reveal Name
             </Button>
             <p className="mt-3 text-center text-xs text-ink-3">

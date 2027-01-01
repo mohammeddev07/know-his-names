@@ -218,7 +218,7 @@ export function LearnSession() {
       key={key}
       {...recallProps}
       preview={progress.preview(step.nameId)}
-      onRate={(rating) => onRate(rating)}
+      onRate={(rating) => onRate(rating, "reveal")}
     />
   );
 }

@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BackupSection } from "@/components/settings/backup-section";
@@ -158,7 +158,15 @@ describe("backup controls", () => {
     expect(await screen.findByText(/^Progress imported/)).toBeVisible();
 
     await user.click(
-      await screen.findByRole("button", { name: "Undo import" }),
+      await screen.findByRole("button", { name: "Switch back" }),
+    );
+    const confirm = await screen.findByRole("dialog", {
+      name: "Switch back to your previous progress?",
+    });
+    expect(confirm).toHaveTextContent("including anything you learned since");
+    expect(value.restoreRollback).not.toHaveBeenCalled();
+    await user.click(
+      within(confirm).getByRole("button", { name: "Switch back" }),
     );
     expect(value.restoreRollback).toHaveBeenCalled();
     expect(

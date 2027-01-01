@@ -10,6 +10,7 @@ import { cn } from "@/lib/cn";
 import type { DivineName } from "@/lib/content/names";
 import { orderingGroups, shuffleForOrdering } from "@/lib/learning/sets";
 import type { SetNumber } from "@/lib/learning/types";
+import { HashLink } from "./hash-link";
 import { reciteHref, SCHEDULE_NOTE } from "./practice-utils";
 
 type Phase = "arranging" | "checked" | "solved" | "answer";
@@ -109,12 +110,12 @@ export function OrderExercise({ set, part }: { set: SetNumber; part: 0 | 1 }) {
         {finished ? (
           <>
             {part === 0 ? (
-              <a
+              <HashLink
                 href="#order-2"
                 className={buttonStyles({ size: "lg", block: true })}
               >
                 Continue to the next Names
-              </a>
+              </HashLink>
             ) : (
               <ButtonLink href={reciteHref(set)} size="lg" block>
                 Recite this set

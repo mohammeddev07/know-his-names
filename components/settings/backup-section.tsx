@@ -51,6 +51,7 @@ export function BackupSection() {
   const [pending, setPending] = useState<ParsedBackup | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [rollbackAt, setRollbackAt] = useState<string | null>(null);
   const ready = status === "ready";
 
@@ -109,7 +110,7 @@ export function BackupSection() {
       setRollbackAt(await getRollbackSavedAt());
       setMessage({
         tone: "success",
-        text: `Progress imported. Your previous progress was kept, so you can undo this.${syncOn ? " Sync is off on this device." : ""}`,
+        text: `Progress imported. Your previous progress was kept, so you can switch back.${syncOn ? " Sync is off on this device." : ""}`,
       });
     } finally {
       setPending(null);
@@ -117,19 +118,20 @@ export function BackupSection() {
     }
   }
 
-  async function undoImport() {
+  async function restorePrevious() {
     setBusy(true);
     setMessage(null);
     try {
       await progress.restoreRollback();
-      setRollbackAt(null);
-      setMessage({ tone: "success", text: "Your previous progress is back." });
-    } catch {
+      // This turned sync off too.
+      await sync.refresh();
+      setRollbackAt(await getRollbackSavedAt());
       setMessage({
-        tone: "error",
-        text: "Your previous progress couldn't be restored. Please try again.",
+        tone: "success",
+        text: `Your previous progress is back.${syncOn ? " Sync is off on this device." : ""}`,
       });
     } finally {
+      setRestoring(false);
       setBusy(false);
     }
   }
@@ -184,17 +186,17 @@ export function BackupSection() {
         {rollbackAt && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-2 px-4 py-3">
             <p className="text-sm text-ink-2">
-              You replaced your progress on{" "}
-              {dateTime.format(new Date(rollbackAt))}.
+              The progress you replaced on{" "}
+              {dateTime.format(new Date(rollbackAt))} is still kept.
             </p>
             <Button
               variant="ghost"
               size="sm"
-              onClick={undoImport}
+              onClick={() => setRestoring(true)}
               disabled={busy}
             >
               <Undo2 aria-hidden="true" className="size-4" />
-              Undo import
+              Switch back
             </Button>
           </div>
         )}
@@ -252,7 +254,7 @@ export function BackupSection() {
             <p className="mt-3">
               Importing replaces the progress on this device (
               {count(currentIntroduced, "Name")} introduced). Your current
-              progress is kept, so you can undo the import afterwards.
+              progress is kept, so you can switch back afterwards.
             </p>
             {syncOn && (
               <p className="mt-3">
@@ -268,6 +270,47 @@ export function BackupSection() {
               </p>
             )}
           </>
+        )}
+      </Dialog>
+
+      <Dialog
+        open={restoring}
+        onClose={() => setRestoring(false)}
+        title="Switch back to your previous progress?"
+        actions={
+          <>
+            <Button
+              variant="quiet"
+              onClick={() => setRestoring(false)}
+              disabled={busy}
+            >
+              Cancel
+            </Button>
+            <ProgressButton
+              doneLabel="Switched"
+              onRun={restorePrevious}
+              onError={() =>
+                setMessage({
+                  tone: "error",
+                  text: "Your previous progress couldn't be restored. Please try again.",
+                })
+              }
+            >
+              Switch back
+            </ProgressButton>
+          </>
+        }
+      >
+        <p>
+          It replaces the progress on this device, including anything you
+          learned since. What you have now is kept in its place, so you can
+          change your mind.
+        </p>
+        {syncOn && (
+          <p className="mt-3">
+            Sync will be turned off on this device, because it would mix the two
+            together.
+          </p>
         )}
       </Dialog>
     </Section>

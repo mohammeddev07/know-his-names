@@ -19,6 +19,7 @@ import { createId } from "@/lib/id";
 import { startOfLocalDay } from "@/lib/learning/dates";
 import { scoreRecitation } from "@/lib/learning/recitation";
 import {
+  cardIdFor,
   DEFAULT_PREFERENCES,
   type AnswerStyle,
   type CardState,
@@ -142,22 +143,40 @@ export function ProgressProvider({
   }));
   const [changeCount, setChangeCount] = useState(0);
   const channel = useRef<BroadcastChannel | null>(null);
+  // Counts changes to the state, so that a slow read never replaces them.
+  const edits = useRef(0);
+  // Preferences show before they are saved, so a read meanwhile is out of date.
+  const savingPreferences = useRef(0);
+
+  const edit = useCallback((change: (prev: State) => State) => {
+    edits.current += 1;
+    setState(change);
+  }, []);
+
+  /** Shows what is stored, reading again if something changed meanwhile. */
+  const load = useCallback(async () => {
+    for (;;) {
+      const before = edits.current;
+      const next = await readState(repo);
+      if (edits.current !== before) continue;
+      if (savingPreferences.current > 0) {
+        edit((prev) => ({ ...next, preferences: prev.preferences }));
+      } else {
+        applyTheme(next.preferences.theme);
+        edit(() => next);
+      }
+      return;
+    }
+  }, [repo, edit]);
 
   useEffect(() => {
     let active = true;
     const refresh = () => {
-      readState(repo).then(
-        (next) => {
-          if (!active) return;
-          applyTheme(next.preferences.theme);
-          setState(next);
-        },
-        (error) => {
-          if (!active) return;
-          console.warn("Progress storage is unavailable.", error);
-          setState((prev) => ({ ...prev, status: "unavailable" }));
-        },
-      );
+      load().catch((error) => {
+        if (!active) return;
+        console.warn("Progress storage is unavailable.", error);
+        setState((prev) => ({ ...prev, status: "unavailable" }));
+      });
     };
     refresh();
     // Refresh when returning to the app: the day may have changed, or
@@ -176,7 +195,7 @@ export function ProgressProvider({
       channel.current?.close();
       channel.current = null;
     };
-  }, [repo]);
+  }, [load]);
 
   const notifyOtherTabs = useCallback(() => {
     channel.current?.postMessage("changed");
@@ -190,18 +209,16 @@ export function ProgressProvider({
 
   /** Re-reads everything after a bulk change such as an import. */
   const reload = useCallback(async () => {
-    const next = await readState(repo);
-    applyTheme(next.preferences.theme);
-    setState(next);
+    await load();
     notifyOtherTabs();
-  }, [repo, notifyOtherTabs]);
+  }, [load, notifyOtherTabs]);
 
   const introduce = useCallback(
     async (nameId: string) => {
       const created = splitByType(
         await scheduler.introduceName(nameId, new Date()),
       );
-      setState((prev) => ({
+      edit((prev) => ({
         ...prev,
         cards: new Map([...prev.cards, ...created.cards]),
         nameCards: new Map([...prev.nameCards, ...created.nameCards]),
@@ -210,7 +227,7 @@ export function ProgressProvider({
       changed();
       requestPersistentStorage();
     },
-    [scheduler, changed],
+    [scheduler, changed, edit],
   );
 
   const review = useCallback(
@@ -227,7 +244,7 @@ export function ProgressProvider({
         state[key].get(nameId) ??
         (cardType === "name"
           ? await scheduler.introduce(nameId, new Date(), cardType)
-          : undefined);
+          : await repo.getCardState(cardIdFor(nameId, cardType)));
       if (!card) throw new Error(`No ${cardType} card for ${nameId}`);
       const result = await scheduler.recordReview(
         card.id,
@@ -235,7 +252,7 @@ export function ProgressProvider({
         new Date(),
         answerStyle,
       );
-      setState((prev) => ({
+      edit((prev) => ({
         ...prev,
         [key]: new Map(prev[key]).set(nameId, {
           ...card,
@@ -247,7 +264,7 @@ export function ProgressProvider({
       changed();
       return result;
     },
-    [scheduler, state, changed],
+    [repo, scheduler, state, changed, edit],
   );
 
   const preview = useCallback(
@@ -267,28 +284,32 @@ export function ProgressProvider({
     async (patch: Partial<UserPreferences>) => {
       const previous = state.preferences;
       const next = { ...previous, ...patch };
-      setState((prev) => ({ ...prev, preferences: next }));
+      edit((prev) => ({ ...prev, preferences: next }));
       if (patch.theme) applyTheme(patch.theme);
       // Without storage, the theme still applies (it is mirrored locally).
       if (state.status !== "ready") return;
+      savingPreferences.current += 1;
       try {
         await repo.savePreferences(next);
         changed();
       } catch (error) {
-        setState((prev) => ({ ...prev, preferences: previous }));
+        edit((prev) => ({ ...prev, preferences: previous }));
         if (patch.theme) applyTheme(previous.theme);
         throw error;
+      } finally {
+        savingPreferences.current -= 1;
       }
     },
-    [repo, state.preferences, state.status, changed],
+    [repo, state.preferences, state.status, changed, edit],
   );
 
   const setSaved = useCallback(
     async (nameIds: readonly string[], saved: boolean) => {
       const updatedAt = new Date().toISOString();
-      const entries = nameIds.map((nameId) => ({ nameId, saved, updatedAt }));
-      await repo.putSaved(entries);
-      setState((prev) => {
+      const entries = await repo.putSaved(
+        nameIds.map((nameId) => ({ nameId, saved, updatedAt })),
+      );
+      edit((prev) => {
         const next = new Map(prev.saved);
         for (const entry of entries) {
           if (saved) next.set(entry.nameId, entry);
@@ -298,7 +319,7 @@ export function ProgressProvider({
       });
       changed();
     },
-    [repo, changed],
+    [repo, changed, edit],
   );
 
   const recordRecitation = useCallback(
@@ -311,23 +332,23 @@ export function ProgressProvider({
         missed,
       };
       await repo.addRecitation(result);
-      setState((prev) => ({
+      edit((prev) => ({
         ...prev,
         recitations: [result, ...prev.recitations],
         recitationDraft: null,
       }));
       changed();
     },
-    [repo, changed],
+    [repo, changed, edit],
   );
 
   const saveRecitationDraft = useCallback(
     async (recitationDraft: RecitationDraft | null) => {
       await repo.saveRecitationDraft(recitationDraft);
-      setState((prev) => ({ ...prev, recitationDraft }));
+      edit((prev) => ({ ...prev, recitationDraft }));
       notifyOtherTabs();
     },
-    [repo, notifyOtherTabs],
+    [repo, notifyOtherTabs, edit],
   );
 
   const sync = useMemo<SyncStorage>(

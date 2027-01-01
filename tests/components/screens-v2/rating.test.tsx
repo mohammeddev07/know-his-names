@@ -98,7 +98,7 @@ describe("swiping a review card", () => {
       "ar-rahman",
       rating,
       "meaning",
-      undefined,
+      "reveal",
     );
   });
 

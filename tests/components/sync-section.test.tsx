@@ -239,9 +239,11 @@ describe("while sync is off with a code here", () => {
     await enableSync(repo, createSyncCode());
     await repo.replaceAll(emptySnapshot());
     const user = show();
-    expect(await heading("Sync was turned off by your import")).toBeVisible();
     expect(
-      screen.getByText(/old code would merge your earlier progress back/),
+      await heading("Sync was turned off when your progress was replaced"),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/old code would mix in progress from before/),
     ).toBeVisible();
     expect(await button("Resume with the old code")).toBeVisible();
     expect(vaults.calls).toEqual([]);

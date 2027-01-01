@@ -129,3 +129,35 @@ describe("ProgressProvider My list and recitations", () => {
     expect(await repo.getAllCardStates()).toEqual([]);
   });
 });
+
+describe("a slow read", () => {
+  it("never replaces what was learned meanwhile", async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+
+    // The next read starts before the Name is met and ends after it.
+    const original = repo.getAllCardStates.bind(repo);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const read = vi
+      .spyOn(repo, "getAllCardStates")
+      .mockImplementationOnce(async () => {
+        const cards = await original();
+        await gate;
+        return cards;
+      });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    await act(() => result.current.introduce("ar-rahman"));
+    await act(async () => release());
+
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(result.current.nameCards.has("ar-rahman")).toBe(true);
+    await act(async () => {
+      await result.current.review("ar-rahman", "good", "meaning");
+    });
+    expect(result.current.cards.get("ar-rahman")?.schedule.reps).toBe(1);
+  });
+});

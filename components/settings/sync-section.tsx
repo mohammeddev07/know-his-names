@@ -461,8 +461,8 @@ const OFF_COPY = {
     text: "Your progress still saves here. Resume to combine it with your other devices again.",
   },
   import: {
-    title: "Sync was turned off by your import",
-    text: "The old code would merge your earlier progress back into what you imported. To keep only the imported progress, use a new code.",
+    title: "Sync was turned off when your progress was replaced",
+    text: "The old code would mix in progress from before. To keep only what is on this device now, use a new code.",
   },
   deleted: {
     title: "The synced data was deleted",

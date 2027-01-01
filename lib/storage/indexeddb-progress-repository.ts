@@ -279,7 +279,7 @@ export class IndexedDbProgressRepository implements ProgressRepository {
           key: PREFERENCES_KEY,
           value,
           updatedAt: changed
-            ? new Date().toISOString()
+            ? stampAfter(current?.updatedAt, new Date().toISOString())
             : (current?.updatedAt ?? null),
         }),
       );
@@ -323,11 +323,20 @@ export class IndexedDbProgressRepository implements ProgressRepository {
     return keepValid(raw, parseSaved, "saved Name");
   }
 
-  async putSaved(entries: readonly SavedName[]): Promise<void> {
-    const records = entries.map((e) => assertValid(savedNameSchema, e));
-    await this.run([SAVED], "readwrite", async (tx) => {
+  async putSaved(entries: readonly SavedName[]): Promise<SavedName[]> {
+    return this.run([SAVED], "readwrite", (tx) => {
       const store = tx.objectStore(SAVED);
-      await Promise.all(records.map((record) => request(store.put(record))));
+      return Promise.all(
+        entries.map(async (entry) => {
+          const current = parseSaved(await request(store.get(entry.nameId)));
+          const record = assertValid(savedNameSchema, {
+            ...entry,
+            updatedAt: stampAfter(current.data?.updatedAt, entry.updatedAt),
+          });
+          await request(store.put(record));
+          return record;
+        }),
+      );
     });
   }
 
@@ -445,39 +454,7 @@ export class IndexedDbProgressRepository implements ProgressRepository {
       saved: snapshot.saved.map((s) => assertValid(savedNameSchema, s)),
     };
 
-    await this.run(PROGRESS_STORES, "readwrite", async (tx) => {
-      const metaStore = tx.objectStore(META);
-      const [cards, reviews, recitations, saved, prefs, sync] =
-        await Promise.all([
-          request(tx.objectStore(CARDS).getAll()),
-          request(tx.objectStore(REVIEWS).getAll()),
-          request(tx.objectStore(RECITATIONS).getAll()),
-          request(tx.objectStore(SAVED).getAll()),
-          request(metaStore.get(PREFERENCES_KEY)),
-          readSync(tx),
-        ]);
-      const rollback: RollbackRecord = {
-        key: ROLLBACK_KEY,
-        savedAt: new Date().toISOString(),
-        snapshot: {
-          cards,
-          reviews,
-          recitations,
-          saved,
-          preferences: prefs?.value ?? null,
-          preferencesUpdatedAt: prefs?.updatedAt ?? null,
-        },
-      };
-      await request(metaStore.put(rollback));
-      await writeAll(tx, next);
-      if (sync) {
-        await putMeta(tx, SYNC_KEY, {
-          ...sync,
-          enabled: false,
-          offReason: "import",
-        } satisfies SyncSettings);
-      }
-    });
+    await this.run(PROGRESS_STORES, "readwrite", (tx) => swapIn(tx, next));
   }
 
   async getRollbackSavedAt(): Promise<string | null> {
@@ -489,14 +466,58 @@ export class IndexedDbProgressRepository implements ProgressRepository {
 
   async restoreRollback(): Promise<void> {
     await this.run(PROGRESS_STORES, "readwrite", async (tx) => {
-      const metaStore = tx.objectStore(META);
-      const record = (await request(metaStore.get(ROLLBACK_KEY))) as
+      const record = (await request(tx.objectStore(META).get(ROLLBACK_KEY))) as
         RollbackRecord | undefined;
       if (!record) throw new Error("There is no previous progress to restore.");
-      await writeAll(tx, record.snapshot);
-      await request(metaStore.delete(ROLLBACK_KEY));
+      await swapIn(tx, record.snapshot);
     });
   }
+}
+
+/**
+ * Replaces all progress, keeping what it replaces so that it can be restored,
+ * and turns sync off, because merging would mix the two.
+ */
+async function swapIn(tx: IDBTransaction, next: StoredProgress) {
+  const metaStore = tx.objectStore(META);
+  const [cards, reviews, recitations, saved, prefs, sync] = await Promise.all([
+    request(tx.objectStore(CARDS).getAll()),
+    request(tx.objectStore(REVIEWS).getAll()),
+    request(tx.objectStore(RECITATIONS).getAll()),
+    request(tx.objectStore(SAVED).getAll()),
+    request(metaStore.get(PREFERENCES_KEY)),
+    readSync(tx),
+  ]);
+  const rollback: RollbackRecord = {
+    key: ROLLBACK_KEY,
+    savedAt: new Date().toISOString(),
+    snapshot: {
+      cards,
+      reviews,
+      recitations,
+      saved,
+      preferences: prefs?.value ?? null,
+      preferencesUpdatedAt: prefs?.updatedAt ?? null,
+    },
+  };
+  await request(metaStore.put(rollback));
+  await writeAll(tx, next);
+  if (sync) {
+    await putMeta(tx, SYNC_KEY, {
+      ...sync,
+      enabled: false,
+      offReason: "import",
+    } satisfies SyncSettings);
+  }
+}
+
+/**
+ * The time to record for a change. Another device's clock may be ahead, and
+ * the newest change must still win when the two are merged.
+ */
+function stampAfter(previous: string | null | undefined, now: string): string {
+  if (!previous || previous < now) return now;
+  return new Date(Date.parse(previous) + 1).toISOString();
 }
 
 async function readSnapshot(tx: IDBTransaction): Promise<ProgressSnapshot> {

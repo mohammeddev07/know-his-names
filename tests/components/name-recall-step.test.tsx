@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -109,5 +109,29 @@ describe("Name card, reveal style", () => {
     expect(screen.getByText(name.arabic)).toBeVisible();
     await user.keyboard("3");
     expect(onRate).toHaveBeenCalledWith("good", "reveal");
+  });
+});
+
+describe("starting and answering a Name card", () => {
+  it("starts at the question, so it is read out and Tab carries on from it", () => {
+    renderStep();
+    expect(screen.getByRole("article")).toHaveFocus();
+  });
+
+  it("says when the answer has been seen", async () => {
+    const onAnswer = vi.fn();
+    renderStep({ onAnswer });
+    expect(onAnswer).not.toHaveBeenCalled();
+    await userEvent.click(option(name.transliteration));
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores the second half of a double click on the previous rating", () => {
+    renderStep({ answerStyle: "reveal" });
+    const reveal = screen.getByRole("button", { name: "Reveal Name" });
+    fireEvent.click(reveal, { detail: 2 });
+    expect(reveal).toBeVisible();
+    fireEvent.click(reveal, { detail: 1 });
+    expect(reveal).not.toBeInTheDocument();
   });
 });

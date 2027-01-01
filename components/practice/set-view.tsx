@@ -13,6 +13,7 @@ import { cn } from "@/lib/cn";
 import { NAMES, type DivineName } from "@/lib/content/names";
 import { namesInSet } from "@/lib/learning/sets";
 import { SET_NUMBERS, type SetNumber } from "@/lib/learning/types";
+import { HashLink } from "./hash-link";
 import { NotSavedNote } from "./notes";
 import { OrderExercise } from "./order-exercise";
 import {
@@ -64,10 +65,10 @@ export function SetView({ set }: { set: SetNumber }) {
             Practice
           </Link>
         ) : (
-          <a href="#set" className={backClass}>
+          <HashLink href="#set" className={backClass}>
             <ArrowLeft aria-hidden="true" className="size-4" />
             Names {rangeOf(set)}
-          </a>
+          </HashLink>
         )}
         <h1
           ref={title}
@@ -117,7 +118,7 @@ function SetOverview({ set }: { set: SetNumber }) {
         <ButtonLink href={reciteHref(set)} size="lg" block>
           {resume ? `Resume at Name ${nextNumber(resume)}` : "Recite this set"}
         </ButtonLink>
-        <a
+        <HashLink
           href="#order"
           className={buttonStyles({
             variant: "secondary",
@@ -126,7 +127,7 @@ function SetOverview({ set }: { set: SetNumber }) {
           })}
         >
           Put in order
-        </a>
+        </HashLink>
         <p className="text-center text-sm leading-relaxed text-ink-2">
           {SCHEDULE_NOTE}
         </p>

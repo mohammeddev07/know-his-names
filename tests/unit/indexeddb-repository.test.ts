@@ -217,7 +217,12 @@ describe("IndexedDbProgressRepository", () => {
     expect(restored.cards.map((c) => c.nameId)).toEqual(["old"]);
     expect(restored.reviews.map((r) => r.id)).toEqual(["old-1"]);
     expect(restored.preferences.newNamesPerDay).toBe(7);
-    expect(await repo.getRollbackSavedAt()).toBeNull();
+
+    // What was learned in between isn't lost: going back can be undone too.
+    await repo.restoreRollback();
+    expect((await repo.exportSnapshot()).reviews.map((r) => r.id)).toEqual([
+      "new-1",
+    ]);
   });
 
   it("leaves progress untouched when a replacement is invalid", async () => {

@@ -110,10 +110,11 @@ export function ReviewSession() {
       .finally(() => setBusy(false));
   };
 
-  // Before the first answer the plan is derived from preferences, so changing
-  // the mode simply re-plans the session.
+  // Until an answer is seen, the plan follows progress and preferences, so a
+  // sync or a mode change simply re-plans the session. Seeing one fixes it.
   const onModeChange = (reviewMode: ReviewMode) => {
     setError(null);
+    setSession(null);
     progress
       .updatePreferences({ reviewMode })
       .catch(() => setError(MODE_ERROR));
@@ -194,6 +195,7 @@ export function ReviewSession() {
     preview: progress.preview(step.nameId, step.cardType),
     now,
     busy,
+    onAnswer: () => setSession(active),
   };
   const key = `${active.completed}-${step.nameId}-${step.cardType}`;
 
@@ -209,7 +211,11 @@ export function ReviewSession() {
       onRate={onRate}
     />
   ) : (
-    <RecallStep key={key} {...common} onRate={(rating) => onRate(rating)} />
+    <RecallStep
+      key={key}
+      {...common}
+      onRate={(rating) => onRate(rating, "reveal")}
+    />
   );
 }
 

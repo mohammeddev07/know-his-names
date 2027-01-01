@@ -5,6 +5,7 @@ import { ExploreView } from "@/components/explore/explore-view";
 import { HomeView } from "@/components/home/home-view";
 import { LearnSession } from "@/components/learning/learn-session";
 import { ReviewSession } from "@/components/learning/review-session";
+import { ProgressContext } from "@/hooks/use-progress";
 import { DEFAULT_PREFERENCES } from "@/lib/learning/types";
 import {
   cardsByName,
@@ -246,5 +247,40 @@ describe("review modes", () => {
     expect(value.updatePreferences).toHaveBeenCalledWith({
       reviewMode: "name",
     });
+  });
+});
+
+describe("a sync during a review", () => {
+  it("keeps the card once its answer has been seen", async () => {
+    const mode = { ...DEFAULT_PREFERENCES, reviewMode: "meaning" as const };
+    const ago = (days: number) => ({
+      due: new Date(Date.now() - days * 86_400_000).toISOString(),
+    });
+    const first = mockProgress({
+      cards: cardsByName(reviewCard("ar-rahman", ago(1))),
+      preferences: mode,
+    });
+    const { rerender } = renderWithProgress(<ReviewSession />, first);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Reveal meaning" }),
+    );
+
+    // Another device's progress arrives, with a card that is more overdue.
+    const synced = mockProgress({
+      cards: cardsByName(
+        reviewCard("al-malik", ago(9)),
+        reviewCard("ar-rahman", ago(1)),
+      ),
+      preferences: mode,
+    });
+    rerender(
+      <ProgressContext value={synced}>
+        <ReviewSession />
+      </ProgressContext>,
+    );
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Ar-Raḥmān",
+    );
+    expect(screen.getByRole("button", { name: /^Good/ })).toBeVisible();
   });
 });
