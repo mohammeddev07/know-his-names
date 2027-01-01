@@ -23,7 +23,7 @@ export function NameProgressPanel({ nameId }: { nameId: string }) {
   const now = useNow();
 
   if (progress.status === "loading") {
-    return <Skeleton className="h-[16.25rem] rounded-3xl!" />;
+    return <Skeleton className="h-[16.25rem] rounded-3xl" />;
   }
   if (progress.status === "unavailable") {
     return (

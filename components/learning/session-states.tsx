@@ -9,6 +9,8 @@ interface SessionMessageProps {
   icon?: ReactNode;
   children?: ReactNode;
   actions?: ReactNode;
+  /** Where the close button leads. */
+  exitHref?: string;
 }
 
 /** Full-screen message inside the focus layout: empty, complete, or error. */
@@ -17,12 +19,13 @@ export function SessionMessage({
   icon = <StarMark className="size-12 text-primary" />,
   children,
   actions,
+  exitHref = "/",
 }: SessionMessageProps) {
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4 pt-[max(env(safe-area-inset-top),0.5rem)] pb-[max(env(safe-area-inset-bottom),1rem)] sm:px-6">
       <div className="py-2">
         <Link
-          href="/"
+          href={exitHref}
           aria-label="Close"
           className="-ml-2 inline-flex size-11 items-center justify-center rounded-full text-ink-2 transition-colors duration-base hover:bg-surface-2 hover:text-ink"
         >

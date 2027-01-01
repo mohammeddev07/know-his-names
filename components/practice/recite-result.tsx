@@ -44,6 +44,7 @@ export function ReciteResult({
       className="outline-none"
     >
       <SessionMessage
+        exitHref="/practice"
         title="Recitation complete"
         icon={<Checkmark size={56} />}
         actions={

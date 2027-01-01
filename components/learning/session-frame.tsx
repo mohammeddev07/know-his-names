@@ -15,6 +15,8 @@ export interface SessionFrameProps {
   controls?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
+  /** Where closing the session leads. */
+  exitHref?: string;
 }
 
 /**
@@ -30,12 +32,13 @@ export function SessionFrame({
   controls,
   children,
   footer,
+  exitHref = "/",
 }: SessionFrameProps) {
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4 pt-[max(env(safe-area-inset-top),0.5rem)] pb-[max(env(safe-area-inset-bottom),1rem)] sm:px-6">
+    <div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4 pt-[max(env(safe-area-inset-top),0.5rem)] sm:px-6">
       <div className="flex items-center gap-2 py-2">
         <Link
-          href="/"
+          href={exitHref}
           aria-label="End session"
           className="-ml-2 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors duration-base hover:bg-surface-2 hover:text-ink"
         >
@@ -69,7 +72,12 @@ export function SessionFrame({
         <div className="flex flex-1 flex-col justify-center py-4 md:flex-none">
           {children}
         </div>
-        {footer && <div className="mt-auto pt-4 md:mt-4">{footer}</div>}
+        {/* Stays in reach when a long card scrolls. */}
+        {footer && (
+          <div className="sticky bottom-0 z-10 -mx-1 mt-auto bg-linear-to-t from-bg from-85% px-1 pt-6 pb-[max(env(safe-area-inset-bottom),1rem)] md:mt-2">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

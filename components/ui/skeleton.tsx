@@ -5,10 +5,8 @@ import { cn } from "@/lib/cn";
 import { DURATION, prefersReducedMotion } from "@/lib/motion";
 
 /** A placeholder block. Size and round it like the content it stands for. */
-export function Skeleton({ className }: { className?: string }) {
-  return (
-    <div aria-hidden="true" className={cn("skeleton rounded-xl", className)} />
-  );
+export function Skeleton({ className }: { className: string }) {
+  return <div aria-hidden="true" className={cn("skeleton", className)} />;
 }
 
 interface SkeletonHandoffProps {

@@ -88,10 +88,11 @@ export function SearchField({
       data-expanded={expandable ? expanded : undefined}
       className={cn(
         "relative h-12 rounded-2xl border border-line bg-surface shadow-card transition-[width,border-color] duration-base ease-calm focus-within:border-primary/50",
-        expandable && "shrink-0 overflow-clip",
+        expandable && "overflow-clip",
         // Sized by width so the filters beside it slide along.
-        expandable && !expanded ? "w-12 hover:border-line-strong" : "w-full",
-        expandable && expanded && "shrink",
+        expandable && !expanded
+          ? "w-12 shrink-0 hover:border-line-strong"
+          : "w-full",
       )}
     >
       {expanded && (

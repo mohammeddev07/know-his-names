@@ -59,7 +59,7 @@ function NameTile({ name, met }: { name: DivineName; met: boolean }) {
           : "border-line-strong bg-surface text-ink",
       )}
     >
-      {name.arabic}
+      <span>{name.arabic}</span>
     </span>
   );
 }

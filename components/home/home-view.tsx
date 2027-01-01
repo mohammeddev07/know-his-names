@@ -403,17 +403,17 @@ function HomeSkeleton() {
   return (
     <div className={HOME_GRID}>
       <div className="min-w-0 lg:col-start-1 lg:row-start-1">
-        <Skeleton className="h-[14.25rem] rounded-[1.75rem]! sm:h-[15.75rem]" />
-        <Skeleton className="mt-8 h-6 w-32" />
-        <Skeleton className="mt-3 h-20 w-56 rounded-2xl!" />
+        <Skeleton className="h-[14.25rem] rounded-[1.75rem] sm:h-[15.75rem]" />
+        <Skeleton className="mt-8 h-6 w-32 rounded-xl" />
+        <Skeleton className="mt-3 h-20 w-56 rounded-2xl" />
       </div>
       <Card className={`p-5 sm:p-6 ${PROGRESS_COLUMN}`}>
-        <Skeleton className="h-6 w-32" />
-        <Skeleton className="mt-3 h-10 w-60 max-w-full" />
-        <Skeleton className="mt-2 h-5 w-44" />
-        <Skeleton className="mt-5 h-[3.25rem] rounded-2xl!" />
-        <Skeleton className="mt-5 aspect-[11/9] w-full rounded-2xl!" />
-        <Skeleton className="mt-5 h-12" />
+        <Skeleton className="h-6 w-32 rounded-xl" />
+        <Skeleton className="mt-3 h-10 w-60 max-w-full rounded-xl" />
+        <Skeleton className="mt-2 h-5 w-44 rounded-xl" />
+        <Skeleton className="mt-5 h-[3.25rem] rounded-2xl" />
+        <Skeleton className="mt-5 aspect-[11/9] w-full rounded-2xl" />
+        <Skeleton className="mt-5 h-12 rounded-xl" />
       </Card>
     </div>
   );

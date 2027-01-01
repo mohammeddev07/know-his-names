@@ -9,6 +9,26 @@ interface FanStackProps {
   label: string;
 }
 
+/** A covered tile looks blank until it fans out, so no Name is ever cut off. */
+function Face({
+  covered,
+  children,
+}: {
+  covered: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        covered &&
+          "*:*:opacity-0 *:*:transition-opacity *:*:duration-base group-focus-within:*:*:opacity-100 group-hover:*:*:opacity-100 group-focus:*:*:opacity-100 group-data-open:*:*:opacity-100",
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
 /**
  * Stacked tiles that spread on hover, focus or tap. Space for the spread is
  * reserved, so nothing around them moves. On touch the first tap spreads and
@@ -65,12 +85,14 @@ export function FanStack({ items, label }: FanStackProps) {
               aria-label={itemLabel}
               className="block rounded-2xl transition-transform duration-base ease-calm hover:-translate-y-0.5 active:scale-[0.98]"
             >
-              {node}
+              <Face covered={index > 0}>{node}</Face>
             </Link>
           ) : (
             <>
               <span className="sr-only">{itemLabel}</span>
-              <div aria-hidden="true">{node}</div>
+              <div aria-hidden="true">
+                <Face covered={index > 0}>{node}</Face>
+              </div>
             </>
           )}
         </li>

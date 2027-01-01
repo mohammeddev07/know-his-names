@@ -69,7 +69,7 @@ export function ExploreView() {
     <div>
       {/* The open field takes the row and the filters slide out beside it;
           wide screens have room for both, so there the field gives way. */}
-      <div className="group flex items-center gap-2 max-lg:[&>[data-expanded=true]]:shrink-0! lg:[&>[data-expanded=true]]:shrink!">
+      <div className="group flex items-center gap-2 max-lg:[&>[data-expanded=true]]:shrink-0!">
         <SearchField
           key={searchKey}
           label="Search the Names"
@@ -198,7 +198,7 @@ function FiltersSkeleton() {
   return (
     <div className="flex w-max gap-2">
       {FILTER_WIDTHS.map((width) => (
-        <Skeleton key={width} className={cn("h-11 rounded-full!", width)} />
+        <Skeleton key={width} className={cn("h-11 rounded-full", width)} />
       ))}
     </div>
   );

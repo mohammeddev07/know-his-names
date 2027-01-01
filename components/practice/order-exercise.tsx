@@ -75,7 +75,13 @@ export function OrderExercise({ set, part }: { set: SetNumber; part: 0 | 1 }) {
         renderItem={(name, index) => (
           <OrderRow
             name={name}
-            number={group[index].order}
+            // Only beside a Name known to belong there, so that no one learns
+            // a Name with the wrong number.
+            number={
+              finished || (phase === "checked" && isRight(name, index))
+                ? name.order
+                : null
+            }
             showTransliteration={preferences.showTransliteration || finished}
             mark={
               phase === "checked" || phase === "solved"
@@ -164,8 +170,7 @@ function OrderRow({
   mark,
 }: {
   name: DivineName;
-  /** The place in the list this row stands for. */
-  number: number;
+  number: number | null;
   showTransliteration: boolean;
   mark: boolean | null;
 }) {

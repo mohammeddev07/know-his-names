@@ -77,7 +77,7 @@ export function DepthCarousel<T>({
           tabIndex={0}
           role="group"
           aria-label={`${label}, use the arrow keys to move`}
-          className="overflow-x-clip rounded-3xl py-4"
+          className="overflow-x-clip rounded-3xl [mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)] py-4"
           {...guardProps}
           onDragStart={(event) => event.preventDefault()}
         >

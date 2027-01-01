@@ -239,15 +239,15 @@ function ProgressSkeleton() {
   return (
     <div className={OVERVIEW_GRID}>
       <Card className="p-5 sm:p-7">
-        <Skeleton className="h-10 w-60 max-w-full" />
-        <Skeleton className="mt-2 h-5 w-44" />
-        <Skeleton className="mt-5 h-[3.25rem] rounded-2xl!" />
-        <Skeleton className="mt-5 aspect-[11/9] w-full rounded-2xl!" />
-        <Skeleton className="mt-5 h-12" />
+        <Skeleton className="h-10 w-60 max-w-full rounded-xl" />
+        <Skeleton className="mt-2 h-5 w-44 rounded-xl" />
+        <Skeleton className="mt-5 h-[3.25rem] rounded-2xl" />
+        <Skeleton className="mt-5 aspect-[11/9] w-full rounded-2xl" />
+        <Skeleton className="mt-5 h-12 rounded-xl" />
       </Card>
       <div className="grid grid-cols-2 gap-3 self-start">
         {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-[6.25rem] rounded-2xl!" />
+          <Skeleton key={i} className="h-[6.25rem] rounded-2xl" />
         ))}
       </div>
     </div>

@@ -51,6 +51,7 @@ export function ReciteView() {
   if (!scope) {
     return (
       <SessionMessage
+        exitHref="/practice"
         title="What would you like to recite?"
         actions={
           <ButtonLink href="/practice" size="lg" block>
@@ -96,6 +97,7 @@ function ReciteScope({ scope }: { scope: RecitationScope }) {
 
   return (
     <SessionMessage
+      exitHref="/practice"
       title="You have an unfinished recitation"
       actions={
         <>
@@ -298,6 +300,7 @@ function ReciteStep({
 
   return (
     <SessionFrame
+      exitHref="/practice"
       label="Recitation"
       step={step}
       total={total}
