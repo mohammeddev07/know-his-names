@@ -52,9 +52,16 @@ for (const colorScheme of ["light", "dark"] as const) {
       const size = page.viewportSize()!;
       await page.setViewportSize({ width: 320, height: 640 });
       // Polled: the layout may take a frame to settle after the resize.
+      // Compared with clientWidth, as some systems' scrollbars take up space.
       await expect
-        .soft(page.locator("html"), `${route} at 320px`)
-        .toHaveJSProperty("scrollWidth", 320);
+        .soft(async () => {
+          const overflow = await page.evaluate(() => {
+            const { scrollWidth, clientWidth } = document.documentElement;
+            return scrollWidth - clientWidth;
+          });
+          expect(overflow, `${route} at 320px`).toBeLessThanOrEqual(0);
+        })
+        .toPass({ timeout: 5_000 });
       await page.setViewportSize(size);
     }
     expect(errors).toEqual([]);
