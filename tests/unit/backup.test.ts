@@ -7,6 +7,7 @@ import {
   BackupError,
   backupFileName,
   createBackup,
+  exportBackup,
   MAX_BACKUP_BYTES,
   parseBackup,
   serializeBackup,
@@ -114,6 +115,36 @@ describe("backup validation", () => {
     }));
     const file = serializeBackup(createBackup({ ...base, reviews }, now));
     expect(parseBackup(file).summary.reviews).toBe(30_000);
+  });
+
+  it("leaves out the oldest reviews rather than export what can't be imported", () => {
+    const base = snapshot();
+    const reviews = Array.from({ length: 500 }, (_, i) => ({
+      ...base.reviews[0],
+      id: `review-${i}`,
+      reviewedAt: new Date(now.getTime() + i * 60_000).toISOString(),
+    }));
+    const limit = 100_000;
+    const { text, omittedReviews } = exportBackup(
+      { ...base, reviews },
+      now,
+      limit,
+    );
+    expect(new TextEncoder().encode(text).byteLength).toBeLessThanOrEqual(
+      limit,
+    );
+    const restored = parseBackup(text).snapshot;
+    expect(omittedReviews).toBeGreaterThan(0);
+    expect(omittedReviews).toBeLessThan(450);
+    expect(restored.reviews).toEqual(reviews.slice(omittedReviews));
+    expect(restored.cards).toEqual(base.cards);
+  });
+
+  it("leaves nothing out of an ordinary export", () => {
+    expect(exportBackup(snapshot(), now)).toEqual({
+      text: serializeBackup(createBackup(snapshot(), now)),
+      omittedReviews: 0,
+    });
   });
 
   it("rejects files that aren't JSON", () => {

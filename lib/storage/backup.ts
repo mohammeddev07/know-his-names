@@ -104,6 +104,33 @@ export function serializeBackup(backup: BackupFile): string {
   return `${JSON.stringify(backup)}\n`;
 }
 
+/**
+ * The text of a backup file, always small enough to import again. If the
+ * history is too long, its oldest reviews are left out: cards, and so the
+ * learner's progress and schedule, are always complete.
+ */
+export function exportBackup(
+  snapshot: ProgressSnapshot,
+  exportedAt: Date = new Date(),
+  maxBytes: number = MAX_BACKUP_BYTES,
+): { text: string; omittedReviews: number } {
+  const size = (text: string) => new TextEncoder().encode(text).byteLength;
+  // Oldest first, as every snapshot is.
+  const { reviews } = snapshot;
+  let text = serializeBackup(createBackup(snapshot, exportedAt));
+  let kept = reviews.length;
+  for (let bytes = size(text); bytes > maxBytes && kept > 0;) {
+    // A little under the exact share, as reviews differ in size.
+    kept = Math.floor(kept * (maxBytes / bytes) * 0.99);
+    const newest = reviews.slice(reviews.length - kept);
+    text = serializeBackup(
+      createBackup({ ...snapshot, reviews: newest }, exportedAt),
+    );
+    bytes = size(text);
+  }
+  return { text, omittedReviews: reviews.length - kept };
+}
+
 /** know-his-names-backup-YYYY-MM-DD.json, using the learner's local date. */
 export function backupFileName(date: Date): string {
   return `know-his-names-backup-${localDayKey(date)}.json`;

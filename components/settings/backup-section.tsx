@@ -12,10 +12,9 @@ import { cn } from "@/lib/cn";
 import {
   BackupError,
   backupFileName,
-  createBackup,
+  exportBackup,
   MAX_BACKUP_BYTES,
   parseBackup,
-  serializeBackup,
   type ParsedBackup,
 } from "@/lib/storage/backup";
 
@@ -71,8 +70,16 @@ export function BackupSection() {
     const now = new Date();
     const filename = backupFileName(now);
     const snapshot = await progress.exportSnapshot();
-    download(serializeBackup(createBackup(snapshot, now)), filename);
-    setMessage({ tone: "success", text: `Backup saved as ${filename}.` });
+    const { text, omittedReviews } = exportBackup(snapshot, now);
+    download(text, filename);
+    setMessage({
+      tone: "success",
+      text: `Backup saved as ${filename}.${
+        omittedReviews > 0
+          ? ` Your history is too long for one file, so the oldest ${count(omittedReviews, "review")} ${omittedReviews === 1 ? "was" : "were"} left out. Your progress and schedule are complete.`
+          : ""
+      }`,
+    });
   }
 
   async function chooseFile(event: ChangeEvent<HTMLInputElement>) {
