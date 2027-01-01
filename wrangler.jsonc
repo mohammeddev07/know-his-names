@@ -21,7 +21,7 @@
         {
           "binding": "DB",
           "database_name": "know-his-names-preview",
-          "database_id": "REPLACE_WITH_PREVIEW_DATABASE_ID",
+          "database_id": "4748a8df-3855-4cc8-8d34-446b8a496c2d",
           "migrations_dir": "./migrations",
         },
       ],
@@ -31,7 +31,7 @@
         {
           "binding": "DB",
           "database_name": "know-his-names-production",
-          "database_id": "REPLACE_WITH_PRODUCTION_DATABASE_ID",
+          "database_id": "3940cbfb-8d02-4caf-9655-2b998d9dc229",
           "migrations_dir": "./migrations",
         },
       ],
