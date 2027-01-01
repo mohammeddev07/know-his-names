@@ -93,7 +93,7 @@ From GitHub, with the workflow **Checks and Cloudflare deployment**:
 - **Previews** are deployed for each pull request from this repository, at
   `pr-<number>.<project>.pages.dev`. Pull requests from forks are only checked.
 - **Production** is deployed only when you start the workflow by hand from the
-  **Actions** tab. It offers to apply pending migrations first.
+  **Actions** tab, on the default branch. It offers to apply pending migrations first.
 
 If something from the setup is missing, the deployment is skipped with a notice
 that says what.

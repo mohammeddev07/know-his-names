@@ -48,5 +48,16 @@ test("the installable app keeps working offline after the first visit", async ({
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByText("Ar-Raḥīm")).toBeVisible();
 
+  // So does practice, including addresses with a query.
+  await page.goto("/practice/2");
+  await page.getByRole("link", { name: "Recite this set" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Name 12 of 99" }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Name 12 of 99" }),
+  ).toBeVisible();
+
   await context.setOffline(false);
 });
