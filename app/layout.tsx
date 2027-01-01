@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Hanken_Grotesk, Newsreader, Scheherazade_New } from "next/font/google";
 import { ProgressProvider } from "@/components/providers/progress-provider";
+import { SyncProvider } from "@/components/providers/sync-provider";
 import { OfflineNotice } from "@/components/pwa/offline-notice";
 import { ServiceWorkerRegistration } from "@/components/pwa/service-worker-registration";
 import { ToastProvider } from "@/components/ui/toast";
@@ -84,7 +85,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body>
         <ProgressProvider>
-          <ToastProvider>{children}</ToastProvider>
+          <SyncProvider>
+            <ToastProvider>{children}</ToastProvider>
+          </SyncProvider>
         </ProgressProvider>
         <OfflineNotice />
         <ServiceWorkerRegistration />
