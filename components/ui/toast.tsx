@@ -221,7 +221,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         ref={region}
         aria-label="Notifications"
         aria-keyshortcuts="F8"
-        className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] z-50 flex justify-center px-4 md:bottom-6"
+        className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] z-50 flex justify-center px-4 lg:bottom-6"
       >
         <ol
           ref={list}
