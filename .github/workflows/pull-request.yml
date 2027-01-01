@@ -1,0 +1,45 @@
+name: Pull request
+
+# Checks each pull request as it would be once merged, then deploys a preview.
+# Require "Ready to merge" in the branch rules (docs/deployment.md).
+on:
+  pull_request:
+    branches: [develop, release]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/checks.yml
+
+  ready:
+    name: Ready to merge
+    needs: checks
+    # Always reports: GitHub would count a skipped check as passed.
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULT: ${{ needs.checks.result }}
+        run: |
+          echo "Checks: $RESULT"
+          [ "$RESULT" = success ]
+
+  preview:
+    name: Preview
+    needs: checks
+    # Pull requests from forks never reach the secrets.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/deploy.yml
+    with:
+      target: preview
+      # Named after the pull request, not its branch, which could be called
+      # the same as the production branch.
+      preview_branch: pr-${{ github.event.pull_request.number }}
+    secrets: inherit

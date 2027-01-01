@@ -127,3 +127,23 @@ describe("FSRS adapter", () => {
     expect(() => applyRating(broken, "good", start)).toThrow(SchedulingError);
   });
 });
+
+describe("a last review in the future", () => {
+  // Another device's clock was ahead, then the two synced.
+  it.each([14 * MINUTE, 30 * DAY])(
+    "can still be rated and previewed (%i ms)",
+    (ahead) => {
+      const { schedule } = graduated();
+      const last = new Date(schedule.lastReview!);
+      const now = new Date(last.getTime() - ahead);
+      for (const rating of REVIEW_RATINGS) {
+        const next = applyRating(schedule, rating, now);
+        expect(next.reps).toBe(schedule.reps + 1);
+        expect(next.lastReview).toBe(schedule.lastReview);
+        expect(previewRatings(schedule, now)[rating].toISOString()).toBe(
+          next.due,
+        );
+      }
+    },
+  );
+});

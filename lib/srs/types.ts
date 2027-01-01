@@ -1,4 +1,4 @@
-import type { CardState, CardType } from "@/lib/learning/types";
+import type { AnswerStyle, CardState, CardType } from "@/lib/learning/types";
 
 export type ReviewRating = "again" | "hard" | "good" | "easy";
 
@@ -43,10 +43,13 @@ export interface ReviewScheduler {
   getDueCards(now: Date): Promise<CardState[]>;
   /** Creates (or returns) a card of the given type for a Name the learner is practising. */
   introduce(nameId: string, now: Date, cardType?: CardType): Promise<CardState>;
+  /** Creates a Name's two cards together, when the learner first meets it. */
+  introduceName(nameId: string, now: Date): Promise<CardState[]>;
   recordReview(
     cardId: string,
     rating: ReviewRating,
     reviewedAt: Date,
+    answerStyle?: AnswerStyle,
   ): Promise<ReviewResult>;
   /** When the card would next be due for each rating. */
   preview(card: CardState, now: Date): RatingPreview;

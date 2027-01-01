@@ -31,6 +31,18 @@ export function getStatus(card: CardState | undefined): LearningStatus {
   return stability >= STRONG_STABILITY_DAYS ? "strong" : "reviewing";
 }
 
+/**
+ * A Name's main status: how well the Name itself is recalled. A Name that has
+ * only been practised for its meaning is still being learned.
+ */
+export function getNameStatus(
+  nameCard: CardState | undefined,
+  meaningCard: CardState | undefined,
+): LearningStatus {
+  if (nameCard) return getStatus(nameCard);
+  return meaningCard ? "learning" : "not-started";
+}
+
 /** Recently forgotten, or repeatedly forgotten and not yet strong. */
 export function needsAttention(card: CardState | undefined): boolean {
   if (!card) return false;

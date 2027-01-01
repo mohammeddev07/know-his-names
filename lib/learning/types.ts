@@ -9,10 +9,15 @@ import type { ThemePreference } from "@/lib/theme";
 export const CARD_TYPES = ["meaning", "name"] as const;
 export type CardType = (typeof CARD_TYPES)[number];
 
-export const REVIEW_MODES = ["meaning", "name", "mixed"] as const;
+export const REVIEW_MODES = ["name", "meaning", "mixed"] as const;
 export type ReviewMode = (typeof REVIEW_MODES)[number];
 
-export const NAME_ANSWER_STYLES = ["choice", "reveal"] as const;
+/** How a single answer was given: picked from a few, or recalled unaided. */
+export const ANSWER_STYLES = ["choice", "reveal"] as const;
+export type AnswerStyle = (typeof ANSWER_STYLES)[number];
+
+/** "auto": choices while a name card is being learned, then unaided recall. */
+export const NAME_ANSWER_STYLES = ["auto", ...ANSWER_STYLES] as const;
 export type NameAnswerStyle = (typeof NAME_ANSWER_STYLES)[number];
 
 export interface LearningCard {
@@ -34,6 +39,41 @@ export interface ReviewEvent {
   rating: ReviewRating;
   previousState: ScheduleState;
   resultingState: ScheduleState;
+  /** Missing on reviews saved before answer styles were recorded. */
+  answerStyle?: AnswerStyle;
+}
+
+/** A recitation covers one of the nine sets, or all 99 Names. */
+export const SET_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+export type SetNumber = (typeof SET_NUMBERS)[number];
+export type RecitationScope = SetNumber | "all";
+
+/** A finished recitation. Append-only, like review events. */
+export interface RecitationResult {
+  id: string;
+  completedAt: string;
+  scope: RecitationScope;
+  total: number;
+  /** Ids of the Names marked missed, in list order. */
+  missed: string[];
+}
+
+export type NewRecitation = Pick<RecitationResult, "scope" | "missed">;
+
+/** An unfinished recitation. Stays on this device. */
+export interface RecitationDraft {
+  scope: RecitationScope;
+  /** How many Names have been marked so far. */
+  position: number;
+  missed: string[];
+  startedAt: string;
+}
+
+/** An entry in My list. Removals are kept so that they sync. */
+export interface SavedName {
+  nameId: string;
+  saved: boolean;
+  updatedAt: string;
 }
 
 export const NEW_NAMES_PER_DAY_OPTIONS = [1, 2, 3, 5, 7] as const;
@@ -51,8 +91,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   newNamesPerDay: 3,
   theme: "system",
   showTransliteration: true,
-  reviewMode: "meaning",
-  nameAnswerStyle: "choice",
+  reviewMode: "mixed",
+  nameAnswerStyle: "auto",
 };
 
 /** Stable card identifier, e.g. "ar-rahman:meaning". */

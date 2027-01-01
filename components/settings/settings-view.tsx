@@ -2,7 +2,7 @@
 
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Card, Page, PageHeader, Section } from "@/components/ui/page";
 import { REVIEW_MODE_OPTIONS } from "@/components/learning/mode-picker";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -11,11 +11,19 @@ import { useProgress } from "@/hooks/use-progress";
 import { CONTENT_VERSION } from "@/lib/content/names";
 import {
   NEW_NAMES_PER_DAY_OPTIONS,
+  type NameAnswerStyle,
   type UserPreferences,
 } from "@/lib/learning/types";
-import { APP_VERSION } from "@/lib/site";
-import type { ThemePreference } from "@/lib/theme";
+import { APP_VERSION, SYNC_ENABLED } from "@/lib/site";
+import { applyThemeWithInk, type ThemePreference } from "@/lib/theme";
 import { BackupSection } from "./backup-section";
+import { SyncSection } from "./sync-section";
+
+const ANSWER_OPTIONS: { value: NameAnswerStyle; label: string }[] = [
+  { value: "auto", label: "Automatic" },
+  { value: "choice", label: "Choose" },
+  { value: "reveal", label: "Reveal" },
+];
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
   { value: "system", label: "System" },
@@ -26,6 +34,7 @@ const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
 export function SettingsView() {
   const { preferences, updatePreferences, status } = useProgress();
   const [saveError, setSaveError] = useState<string | null>(null);
+  const themeControl = useRef<HTMLDivElement>(null);
   const disabled = status !== "ready";
 
   const save = (patch: Partial<UserPreferences>) => {
@@ -33,6 +42,15 @@ export function SettingsView() {
     updatePreferences(patch).catch(() =>
       setSaveError("That change wasn't saved. Please try again."),
     );
+  };
+
+  const changeTheme = (theme: ThemePreference) => {
+    // The new theme spreads from the option that was chosen.
+    const chosen = themeControl.current?.querySelector(
+      `input[value="${theme}"]`,
+    )?.parentElement;
+    applyThemeWithInk(theme, chosen ?? { x: 0, y: 0 });
+    save({ theme });
   };
 
   return (
@@ -79,24 +97,23 @@ export function SettingsView() {
               disabled={disabled}
             />
             <p className="mt-2 text-sm text-ink-2">
-              Meaning: see the Name, recall what it means. Name: see the
-              meaning, recall the Name. Mixed: both.
+              The Names come first here, and their meanings second. Name: see
+              the meaning, recall the Name. Meaning: see the Name, recall what
+              it means. Mixed: both, with Names first.
             </p>
           </div>
           <div>
             <SegmentedControl
               legend="Answers in Name practice"
-              options={[
-                { value: "choice", label: "Choose" },
-                { value: "reveal", label: "Reveal" },
-              ]}
+              options={ANSWER_OPTIONS}
               value={preferences.nameAnswerStyle}
               onChange={(nameAnswerStyle) => save({ nameAnswerStyle })}
               disabled={disabled}
             />
             <p className="mt-2 text-sm text-ink-2">
-              Choose from a few Names, or recall it yourself and say how well
-              you remembered.
+              Automatic: choose from a few Names while one is new, then recall
+              it unaided. Choose: always pick from a few. Reveal: always recall
+              it yourself, then say how well you remembered.
             </p>
           </div>
           <Switch
@@ -111,16 +128,19 @@ export function SettingsView() {
 
       <Section title="Appearance">
         <Card className="p-5 sm:p-6">
-          <SegmentedControl
-            legend="Theme"
-            options={THEME_OPTIONS}
-            value={preferences.theme}
-            onChange={(theme) => save({ theme })}
-            disabled={status === "loading"}
-          />
+          <div ref={themeControl}>
+            <SegmentedControl
+              legend="Theme"
+              options={THEME_OPTIONS}
+              value={preferences.theme}
+              onChange={changeTheme}
+              disabled={status === "loading"}
+            />
+          </div>
         </Card>
       </Section>
 
+      <SyncSection />
       <BackupSection />
 
       <Section title="About">
@@ -149,7 +169,8 @@ export function SettingsView() {
             <span>
               <span className="block font-medium">Privacy</span>
               <span className="block text-sm text-ink-2">
-                No accounts, no tracking. Progress stays on this device.
+                No accounts, no tracking. Progress stays on this device
+                {SYNC_ENABLED && " unless you turn on sync"}.
               </span>
             </span>
             <ChevronRight

@@ -54,7 +54,7 @@ export function Mosaic({
           key={item.id}
           transform={`translate(${(i % COLUMNS) * CELL} ${Math.floor(i / COLUMNS) * CELL})`}
           className={cn(
-            "transition-[fill,stroke] duration-300 ease-calm",
+            "transition-[fill,stroke] duration-slow ease-calm",
             tileClass[item.status],
           )}
         >
@@ -86,12 +86,15 @@ export function MosaicLegend({
   return (
     <ul
       className={cn(
-        "grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:flex sm:flex-wrap sm:gap-x-5",
+        "grid grid-cols-[max-content_max-content] gap-x-5 gap-y-2 text-sm sm:flex sm:flex-wrap sm:gap-x-5",
         className,
       )}
     >
       {LEARNING_STATUSES.map((status) => (
-        <li key={status} className="flex items-center gap-2 text-ink-2">
+        <li
+          key={status}
+          className="flex items-center gap-2 whitespace-nowrap text-ink-2"
+        >
           <svg
             viewBox="0 0 16 16"
             aria-hidden="true"

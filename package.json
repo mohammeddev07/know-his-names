@@ -7,19 +7,28 @@
     "dev": "next dev",
     "build": "next build",
     "build:gh-pages": "GITHUB_PAGES=true next build",
+    "build:cf": "STATIC_EXPORT=true NEXT_PUBLIC_SYNC_ENABLED=true next build && node scripts/write-cloudflare-headers.mjs",
+    "preview:cf": "npm run db:migrate:local && wrangler pages dev",
+    "deploy:cf:preview": "PUBLIC_LAUNCH=false npm run build:cf && wrangler pages deploy --branch preview",
+    "deploy:cf:production": "npm run build:cf && wrangler pages deploy --branch main",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:preview": "wrangler d1 migrations apply DB --env preview --remote",
+    "db:migrate:production": "wrangler d1 migrations apply DB --env production --remote",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "next typegen && tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit && tsc --noEmit -p functions",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:functions": "vitest run --config tests/functions/vitest.config.mts",
     "test:e2e": "playwright test",
     "test:smoke": "playwright test --project=mobile",
-    "check": "npm run lint && npm run typecheck && npm run format:check && npm test"
+    "check": "npm run lint && npm run typecheck && npm run format:check && npm test && npm run test:functions"
   },
   "dependencies": {
     "lucide-react": "^1.45.0",
+    "motion": "^15.1.0",
     "next": "16.3.5",
     "react": "19.2.8",
     "react-dom": "19.2.8",
@@ -27,6 +36,8 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@cloudflare/workers-types": "^5.20261229.1",
     "@playwright/test": "1.63.0",
     "@tailwindcss/postcss": "^4",
     "@testing-library/jest-dom": "^7.0.1",
@@ -44,6 +55,7 @@
     "prettier-plugin-tailwindcss": "^0.8.1",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "vitest": "^5.0.0"
+    "vitest": "^5.0.0",
+    "wrangler": "^4.177.0"
   }
 }

@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "know-his-names",
+  "pages_build_output_dir": "./out",
+  "compatibility_date": "2026-12-17",
+  // Local development only. Preview and production must each use their own
+  // database, so both are overridden below.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "know-his-names-local",
+      "database_id": "local",
+      "migrations_dir": "./migrations",
+    },
+  ],
+  // Replace both placeholders with the database ids from the Cloudflare
+  // dashboard (docs/deployment.md). The ids are not secret.
+  "env": {
+    "preview": {
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "know-his-names-preview",
+          "database_id": "4748a8df-3855-4cc8-8d34-446b8a496c2d",
+          "migrations_dir": "./migrations",
+        },
+      ],
+    },
+    "production": {
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "know-his-names-production",
+          "database_id": "3940cbfb-8d02-4caf-9655-2b998d9dc229",
+          "migrations_dir": "./migrations",
+        },
+      ],
+    },
+  },
+}

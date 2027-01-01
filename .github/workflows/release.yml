@@ -1,0 +1,56 @@
+name: Release
+
+# Merging into the release branch checks the code, deploys it to production and
+# tags it. The tag comes last, so each one is a version that really went live
+# and that rollback.yml can return to.
+on:
+  push:
+    branches: [release]
+
+permissions:
+  contents: read
+
+# Shared with rollback.yml, so two production deployments never overlap.
+concurrency:
+  group: cloudflare-production
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/checks.yml
+    with:
+      production: true
+
+  deploy:
+    name: Production
+    needs: checks
+    uses: ./.github/workflows/deploy.yml
+    with:
+      target: production
+    secrets: inherit
+
+  tag:
+    name: Tag
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Tag the version and publish a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Running this again for the same commit keeps its tag.
+          tag=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | tail -n 1 || true)
+          if [ -z "$tag" ]; then
+            tag=$(git tag --list | node scripts/next-version.mjs)
+            git tag "$tag"
+            git push origin "refs/tags/$tag"
+          fi
+          gh release view "$tag" > /dev/null 2>&1 ||
+            gh release create "$tag" --verify-tag --generate-notes
+          echo "Released **$tag**. To return to it later, run the Rollback workflow with this tag." >> "$GITHUB_STEP_SUMMARY"

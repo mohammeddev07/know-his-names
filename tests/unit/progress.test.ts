@@ -80,7 +80,7 @@ describe("learning status", () => {
 });
 
 describe("summarizeProgress", () => {
-  it("counts every status across all Names", () => {
+  it("counts Names and meanings separately", () => {
     const cards = new Map(
       [
         card(NAMES[0].id, { stability: 30, due: at(10).toISOString() }),
@@ -91,13 +91,23 @@ describe("summarizeProgress", () => {
         }),
       ].map((c) => [c.nameId, c]),
     );
-    const summary = summarizeProgress(NAMES, cards, now);
+    const summary = summarizeProgress(
+      NAMES,
+      cards,
+      new Map([[NAMES[0].id, card(NAMES[0].id, { stability: 4, lapses: 2 })]]),
+    );
     expect(summary).toEqual({
       total: 99,
       introduced: 3,
-      counts: { "not-started": 96, learning: 1, reviewing: 1, strong: 1 },
-      attention: 1,
-      dueNow: 2,
+      // Names without a name card are still being learned.
+      names: {
+        counts: { "not-started": 96, learning: 2, reviewing: 1, strong: 0 },
+        attention: 1,
+      },
+      meanings: {
+        counts: { "not-started": 96, learning: 1, reviewing: 1, strong: 1 },
+        attention: 1,
+      },
     });
   });
 });

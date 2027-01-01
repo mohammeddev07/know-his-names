@@ -2,46 +2,58 @@ import type { DivineName } from "@/lib/content/names";
 import { addDays, calendarDaysBetween, localDayKey } from "./dates";
 import {
   LEARNING_STATUSES,
+  getNameStatus,
   getStatus,
   needsAttention,
   type LearningStatus,
 } from "./status";
 import type { CardState, ReviewEvent } from "./types";
 
-/** Cards keyed by Name id. V1 has one card per Name. */
+/** Cards of one type, keyed by Name id. */
 export type CardsByName = ReadonlyMap<string, CardState>;
+
+export interface Mastery {
+  counts: Record<LearningStatus, number>;
+  attention: number;
+}
 
 export interface ProgressSummary {
   total: number;
   introduced: number;
-  counts: Record<LearningStatus, number>;
-  attention: number;
-  dueNow: number;
+  /** Recalling the Name: the main measure of progress. */
+  names: Mastery;
+  /** Recalling what the Name means. */
+  meanings: Mastery;
 }
+
+const emptyMastery = (): Mastery => ({
+  counts: Object.fromEntries(
+    LEARNING_STATUSES.map((status) => [status, 0]),
+  ) as Record<LearningStatus, number>,
+  attention: 0,
+});
 
 export function summarizeProgress(
   names: readonly DivineName[],
   cards: CardsByName,
-  now: Date,
+  nameCards: CardsByName,
 ): ProgressSummary {
-  const counts = Object.fromEntries(
-    LEARNING_STATUSES.map((status) => [status, 0]),
-  ) as Record<LearningStatus, number>;
-  let attention = 0;
-  let dueNow = 0;
-  for (const name of names) {
-    const card = cards.get(name.id);
-    counts[getStatus(card)] += 1;
-    if (needsAttention(card)) attention += 1;
-    if (card && isDue(card, now)) dueNow += 1;
-  }
-  return {
+  const summary: ProgressSummary = {
     total: names.length,
-    introduced: names.length - counts["not-started"],
-    counts,
-    attention,
-    dueNow,
+    introduced: 0,
+    names: emptyMastery(),
+    meanings: emptyMastery(),
   };
+  for (const { id } of names) {
+    const card = cards.get(id);
+    const nameCard = nameCards.get(id);
+    if (card || nameCard) summary.introduced += 1;
+    summary.names.counts[getNameStatus(nameCard, card)] += 1;
+    summary.meanings.counts[getStatus(card)] += 1;
+    if (needsAttention(nameCard)) summary.names.attention += 1;
+    if (needsAttention(card)) summary.meanings.attention += 1;
+  }
+  return summary;
 }
 
 export function isDue(card: CardState, now: Date): boolean {

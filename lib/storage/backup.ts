@@ -7,7 +7,9 @@ import type { ProgressSnapshot } from "./progress-repository";
 import {
   cardStateSchema,
   preferencesSchema,
+  recitationSchema,
   reviewEventSchema,
+  savedNameSchema,
 } from "./records";
 
 /**
@@ -17,13 +19,15 @@ import {
  */
 
 export const BACKUP_FORMAT = "know-his-names-backup";
-export const BACKUP_SCHEMA_VERSION = 1;
-const SUPPORTED_SCHEMA_VERSIONS: readonly number[] = [1];
-export const MAX_BACKUP_BYTES = 5 * 1024 * 1024;
+export const BACKUP_SCHEMA_VERSION = 2;
+const SUPPORTED_SCHEMA_VERSIONS: readonly number[] = [1, 2];
+/** Room for years of daily reviews: the app must accept its own exports. */
+export const MAX_BACKUP_BYTES = 32 * 1024 * 1024;
 
-const backupSchemaV1 = z.object({
+/** v2 added recitations and saved Names, which v1 files simply lack. */
+const backupSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
-  schemaVersion: z.literal(1),
+  schemaVersion: z.union([z.literal(1), z.literal(2)]),
   exportedAt: z.iso.datetime(),
   app: z.object({
     version: z.string().check(z.maxLength(50)),
@@ -33,10 +37,16 @@ const backupSchemaV1 = z.object({
     cards: z.array(cardStateSchema).check(z.maxLength(10_000)),
     reviews: z.array(reviewEventSchema).check(z.maxLength(1_000_000)),
     preferences: preferencesSchema,
+    preferencesUpdatedAt: z._default(z.nullable(z.iso.datetime()), null),
+    recitations: z._default(
+      z.array(recitationSchema).check(z.maxLength(100_000)),
+      [],
+    ),
+    saved: z._default(z.array(savedNameSchema).check(z.maxLength(10_000)), []),
   }),
 });
 
-export type BackupFile = z.infer<typeof backupSchemaV1>;
+export type BackupFile = z.infer<typeof backupSchema>;
 
 export type BackupErrorCode =
   | "too-large"
@@ -83,12 +93,42 @@ export function createBackup(
       cards: snapshot.cards,
       reviews: snapshot.reviews,
       preferences: snapshot.preferences,
+      preferencesUpdatedAt: snapshot.preferencesUpdatedAt,
+      recitations: snapshot.recitations,
+      saved: snapshot.saved,
     },
   };
 }
 
 export function serializeBackup(backup: BackupFile): string {
-  return `${JSON.stringify(backup, null, 2)}\n`;
+  return `${JSON.stringify(backup)}\n`;
+}
+
+/**
+ * The text of a backup file, always small enough to import again. If the
+ * history is too long, its oldest reviews are left out: cards, and so the
+ * learner's progress and schedule, are always complete.
+ */
+export function exportBackup(
+  snapshot: ProgressSnapshot,
+  exportedAt: Date = new Date(),
+  maxBytes: number = MAX_BACKUP_BYTES,
+): { text: string; omittedReviews: number } {
+  const size = (text: string) => new TextEncoder().encode(text).byteLength;
+  // Oldest first, as every snapshot is.
+  const { reviews } = snapshot;
+  let text = serializeBackup(createBackup(snapshot, exportedAt));
+  let kept = reviews.length;
+  for (let bytes = size(text); bytes > maxBytes && kept > 0;) {
+    // A little under the exact share, as reviews differ in size.
+    kept = Math.floor(kept * (maxBytes / bytes) * 0.99);
+    const newest = reviews.slice(reviews.length - kept);
+    text = serializeBackup(
+      createBackup({ ...snapshot, reviews: newest }, exportedAt),
+    );
+    bytes = size(text);
+  }
+  return { text, omittedReviews: reviews.length - kept };
 }
 
 /** know-his-names-backup-YYYY-MM-DD.json, using the learner's local date. */
@@ -148,27 +188,32 @@ export function parseBackup(text: string): ParsedBackup {
     );
   }
 
-  const result = backupSchemaV1.safeParse(raw);
+  const result = backupSchema.safeParse(raw);
   if (!result.success) throw invalid();
 
-  const { cards, reviews, preferences } = result.data.data;
+  const snapshot = result.data.data;
+  const { cards, reviews, recitations, saved } = snapshot;
   const cardIds = new Set(cards.map((card) => card.id));
   if (
     hasDuplicates(cards.map((card) => card.id)) ||
     hasDuplicates(reviews.map((review) => review.id)) ||
+    hasDuplicates(recitations.map((result) => result.id)) ||
+    hasDuplicates(saved.map((entry) => entry.nameId)) ||
     cards.some((card) => card.id !== cardIdFor(card.nameId, card.cardType)) ||
     reviews.some((review) => !cardIds.has(review.cardId))
   ) {
     throw invalid();
   }
 
-  const unknownNames = cards.filter((card) => !getNameById(card.nameId)).length;
+  // A Name can have two cards, so Names are counted rather than cards.
+  const introduced = [...new Set(cards.map((card) => card.nameId))];
+  const unknownNames = introduced.filter((id) => !getNameById(id)).length;
   return {
-    snapshot: { cards, reviews, preferences },
+    snapshot,
     summary: {
       exportedAt: result.data.exportedAt,
       appVersion: result.data.app.version,
-      namesIntroduced: cards.length - unknownNames,
+      namesIntroduced: introduced.length - unknownNames,
       reviews: reviews.length,
       unknownNames,
     },

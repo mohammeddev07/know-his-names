@@ -1,0 +1,5 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`keys and encryption > derives the same separate values from the same code 1`] = `"cdf3fe2086e0a4b0bc7b07f8e8979ce991400ac8b1c40ff63e0553b2e827810e"`;
+
+exports[`keys and encryption > derives the same separate values from the same code 2`] = `"ac6a17c567fd2e963c15c5c97ba0fa2fac72032e02fa4e21f818004281f2e88d"`;

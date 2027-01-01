@@ -11,7 +11,7 @@ export const SITE_DESCRIPTION =
  * it when joining a root-relative path below.
  */
 const rawSiteUrl =
-  process.env.NEXT_PUBLIC_SITE_URL ??
+  process.env.NEXT_PUBLIC_SITE_URL ||
   (process.env.VERCEL_PROJECT_PRODUCTION_URL
     ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
     : "http://localhost:3000");
@@ -32,6 +32,12 @@ export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 export function absoluteUrl(path: string): string {
   return new URL(path.replace(/^\//, ""), SITE_URL).toString();
 }
+
+/**
+ * Whether this build can sync. Only Cloudflare builds (`npm run build:cf`) ship
+ * with the vault API, so the other hosts must not offer it.
+ */
+export const SYNC_ENABLED = process.env.NEXT_PUBLIC_SYNC_ENABLED === "true";
 
 export const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "dev";
 /** Public repository for corrections and issues, when configured. */

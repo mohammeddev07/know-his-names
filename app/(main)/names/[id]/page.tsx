@@ -6,6 +6,7 @@ import { Explanation } from "@/components/learning/explanation";
 import { NameDisplay } from "@/components/learning/name-display";
 import { Ornament } from "@/components/learning/ornament";
 import { PairingNote } from "@/components/learning/pairing-note";
+import { NameActions } from "@/components/names/name-actions";
 import { NameProgressPanel } from "@/components/names/name-progress-panel";
 import { Card, Page, Section } from "@/components/ui/page";
 import { evidenceNote } from "@/lib/content/evidence";
@@ -54,14 +55,17 @@ export default async function NamePage({ params }: PageProps<"/names/[id]">) {
       <div className="mb-5 flex items-center justify-between gap-4">
         <Link
           href="/explore"
-          className="-ml-2 inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-ink-2 transition-colors duration-200 hover:bg-surface-2 hover:text-ink"
+          className="-ml-2 inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-ink-2 transition-colors duration-base hover:bg-surface-2 hover:text-ink"
         >
           <ArrowLeft aria-hidden="true" className="size-4" />
           All Names
         </Link>
-        <p className="text-sm text-ink-3 tabular-nums">
-          {name.order} of {NAMES.length}
-        </p>
+        <div className="-mr-2 flex items-center gap-1">
+          <p className="text-sm text-ink-3 tabular-nums">
+            {name.order} of {NAMES.length}
+          </p>
+          <NameActions nameId={name.id} />
+        </div>
       </div>
 
       <article>
@@ -138,7 +142,7 @@ export default async function NamePage({ params }: PageProps<"/names/[id]">) {
         {previous ? (
           <Link
             href={`/names/${previous.id}`}
-            className="group flex min-h-16 flex-col justify-center rounded-2xl border border-line bg-surface px-4 py-3 transition-colors duration-200 hover:border-line-strong"
+            className="group flex min-h-16 flex-col justify-center rounded-2xl border border-line bg-surface px-4 py-3 transition-colors duration-base hover:border-line-strong"
           >
             <span className="flex items-center gap-1 text-xs text-ink-3">
               <ArrowLeft aria-hidden="true" className="size-3.5" />
@@ -154,7 +158,7 @@ export default async function NamePage({ params }: PageProps<"/names/[id]">) {
         {next && (
           <Link
             href={`/names/${next.id}`}
-            className="group flex min-h-16 flex-col items-end justify-center rounded-2xl border border-line bg-surface px-4 py-3 text-right transition-colors duration-200 hover:border-line-strong"
+            className="group flex min-h-16 flex-col items-end justify-center rounded-2xl border border-line bg-surface px-4 py-3 text-right transition-colors duration-base hover:border-line-strong"
           >
             <span className="flex items-center gap-1 text-xs text-ink-3">
               Next

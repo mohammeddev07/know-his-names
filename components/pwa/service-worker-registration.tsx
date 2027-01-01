@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { NAMES } from "@/lib/content/names";
+import { SET_NUMBERS } from "@/lib/learning/types";
 import { BASE_PATH } from "@/lib/site";
 
 /** Runs a task when the browser is idle (Safari lacks requestIdleCallback). */
@@ -37,11 +38,14 @@ export function ServiceWorkerRegistration() {
       .then(() => navigator.serviceWorker.ready)
       .then((registration) => {
         if (unmounted) return;
-        // Once the app is idle, save every Name page for offline reading.
+        // Once the app is idle, save every practice set and Name page.
         cancelIdle = whenIdle(() =>
           registration.active?.postMessage({
             type: "save-pages",
-            paths: NAMES.map((name) => `${BASE_PATH}/names/${name.id}`),
+            paths: [
+              ...SET_NUMBERS.map((set) => `${BASE_PATH}/practice/${set}`),
+              ...NAMES.map((name) => `${BASE_PATH}/names/${name.id}`),
+            ],
           }),
         );
       })

@@ -12,9 +12,9 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Primary"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-line/70 bg-(--header-bg) pb-[env(safe-area-inset-bottom)] backdrop-blur-xl backdrop-saturate-150 md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-line/70 bg-(--header-bg) pb-[env(safe-area-inset-bottom)] backdrop-blur-xl backdrop-saturate-150 lg:hidden"
     >
-      <ul className="mx-auto grid max-w-md grid-cols-4 px-2">
+      <ul className="mx-auto grid max-w-md grid-cols-5 px-1">
         {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
           const active = isNavItemActive(href, pathname);
           return (
@@ -23,13 +23,15 @@ export function BottomNav() {
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "group flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium transition-colors duration-200",
-                  active ? "text-ink" : "text-ink-3 hover:text-ink-2",
+                  "flex h-16 min-w-0 flex-col items-center justify-center gap-1 text-xs font-medium transition-colors duration-base",
+                  active
+                    ? "text-ink"
+                    : "text-ink-3 hover:text-ink-2 active:text-ink",
                 )}
               >
                 <span
                   className={cn(
-                    "flex h-8 w-14 items-center justify-center rounded-full transition-[background-color,color] duration-200 ease-calm",
+                    "flex h-8 w-14 items-center justify-center rounded-full transition-[background-color,color] duration-base ease-calm",
                     active && "bg-primary-soft text-primary-soft-ink",
                   )}
                 >

@@ -13,7 +13,7 @@ export default function MainLayout({ children }: LayoutProps<"/">) {
       <AppHeader />
       <main
         id="main"
-        className="pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-16"
+        className="pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-16"
       >
         {children}
       </main>

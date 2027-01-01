@@ -36,6 +36,8 @@ interface RatingControlsProps {
   now: Date;
   onRate: (rating: ReviewRating) => void;
   disabled?: boolean;
+  /** Set when the card can also be swiped to answer. */
+  swipeable?: boolean;
 }
 
 export function RatingControls({
@@ -43,6 +45,7 @@ export function RatingControls({
   now,
   onRate,
   disabled,
+  swipeable,
 }: RatingControlsProps) {
   const labelId = useId();
   return (
@@ -70,7 +73,7 @@ export function RatingControls({
               title={meta.description}
               className={cn(
                 "relative flex h-[4.5rem] flex-col items-center justify-center gap-1 rounded-2xl border border-line bg-surface shadow-card",
-                "transition-[border-color,background-color,transform] duration-200 ease-calm",
+                "transition-[border-color,background-color,transform] duration-base ease-calm",
                 "hover:border-line-strong hover:bg-surface-2 active:scale-[0.96] disabled:opacity-60",
               )}
             >
@@ -100,6 +103,14 @@ export function RatingControls({
           );
         })}
       </div>
+      {swipeable && (
+        <p
+          aria-hidden="true"
+          className="mt-3 text-center text-xs text-ink-3 [@media(hover:hover)]:hidden"
+        >
+          Or swipe the card: left for Again, right for Good.
+        </p>
+      )}
     </div>
   );
 }

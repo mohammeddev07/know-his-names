@@ -106,6 +106,15 @@ export function createSchedule(now: Date): ScheduleState {
   return fromFsrsCard(createEmptyCard(now));
 }
 
+/**
+ * FSRS rejects a review earlier than the last one, which happens when another
+ * device's clock was ahead. Such a review counts from the last one instead.
+ */
+function notBeforeLast(schedule: ScheduleState, now: Date): Date {
+  const last = schedule.lastReview ? Date.parse(schedule.lastReview) : 0;
+  return last > now.getTime() ? new Date(last) : now;
+}
+
 /** The card's next state after a review with the given rating. */
 export function applyRating(
   schedule: ScheduleState,
@@ -115,7 +124,7 @@ export function applyRating(
   try {
     const { card } = scheduler.next(
       toFsrsCard(checked(schedule)),
-      reviewedAt,
+      notBeforeLast(schedule, reviewedAt),
       GRADE[rating],
     );
     return checked(fromFsrsCard(card));
@@ -129,7 +138,10 @@ export function previewRatings(
   schedule: ScheduleState,
   now: Date,
 ): RatingPreview {
-  const preview = scheduler.repeat(toFsrsCard(schedule), now);
+  const preview = scheduler.repeat(
+    toFsrsCard(schedule),
+    notBeforeLast(schedule, now),
+  );
   return Object.fromEntries(
     REVIEW_RATINGS.map((rating) => [rating, preview[GRADE[rating]].card.due]),
   ) as RatingPreview;

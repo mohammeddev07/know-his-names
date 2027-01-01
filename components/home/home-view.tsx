@@ -2,190 +2,250 @@
 
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { ButtonLink } from "@/components/ui/button";
-import { Card, Page } from "@/components/ui/page";
-import { starPoints } from "@/components/ui/star";
+import { useState } from "react";
+import {
+  MeasureSwitch,
+  mosaicItems,
+  mosaicLabel,
+  StrongSummary,
+  type Measure,
+} from "@/components/progress/measure";
 import { Mosaic, MosaicLegend } from "@/components/progress/mosaic";
+import { ButtonLink } from "@/components/ui/button";
+import { DecodeText } from "@/components/ui/decode-text";
+import { Card, Page } from "@/components/ui/page";
+import { Skeleton, SkeletonHandoff } from "@/components/ui/skeleton";
+import { starPoints } from "@/components/ui/star";
 import { useNow } from "@/hooks/use-now";
-import { useProgress } from "@/hooks/use-progress";
+import { useProgress, type ProgressContextValue } from "@/hooks/use-progress";
 import { getNameOfTheDay, NAMES, type DivineName } from "@/lib/content/names";
 import { formatDue, localDayKey } from "@/lib/learning/dates";
+import { nextDueDate, summarizeProgress } from "@/lib/learning/progress";
 import {
-  countIntroducedOn,
-  nextDueDate,
-  summarizeProgress,
-} from "@/lib/learning/progress";
-import { remainingNewToday, selectNewNames } from "@/lib/learning/session";
-import { getStatus } from "@/lib/learning/status";
+  cardsInMode,
+  remainingNewToday,
+  REVIEW_SESSION_LIMIT,
+  selectNewNames,
+  selectReviewSteps,
+} from "@/lib/learning/session";
+import { NameModeSuggestion } from "./name-mode-suggestion";
+import { TodaysNames } from "./todays-names";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const namesLabel = (n: number) => `${n} ${n === 1 ? "Name" : "Names"}`;
 
 /** Shown while progress loads, so the greeting paints immediately. */
-const DEFAULT_SUBLINE = "Begin learning the Names of Allah, a few at a time.";
+const DEFAULT_SUBLINE = "Learn the Names, a few at a time.";
 
 const HOME_GRID =
   "grid gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]";
+const PROGRESS_COLUMN = "lg:col-start-2 lg:row-span-2 lg:row-start-1";
+
+/** What Home needs to know, worked out from progress once per render. */
+function planHome(progress: ProgressContextValue, now: Date) {
+  const { cards, nameCards, preferences, lastActivityAt } = progress;
+  const { reviewMode } = preferences;
+  const today = localDayKey(now);
+  const due = selectReviewSteps(
+    cards,
+    nameCards,
+    reviewMode,
+    preferences,
+    now,
+    Infinity,
+  );
+  const dueNames = due.filter((t) => t.cardType === "name").length;
+  const nextDue = nextDueDate(cardsInMode(cards, nameCards, reviewMode));
+  return {
+    summary: summarizeProgress(NAMES, cards, nameCards),
+    metToday: NAMES.filter((name) => {
+      const card = cards.get(name.id);
+      return card && localDayKey(new Date(card.introducedAt)) === today;
+    }),
+    newToday: selectNewNames(
+      NAMES,
+      cards,
+      remainingNewToday(cards, preferences, now),
+    ),
+    due: due.length,
+    dueNames,
+    dueMeanings: due.length - dueNames,
+    nextDue: nextDue ? formatDue(nextDue, now) : null,
+    returning:
+      lastActivityAt !== null &&
+      localDayKey(new Date(lastActivityAt)) !== today,
+  };
+}
+
+type HomePlan = ReturnType<typeof planHome>;
+
+function sublineFor(status: ProgressContextValue["status"], plan: HomePlan) {
+  if (status === "unavailable")
+    return "Progress can't be saved in this browser.";
+  if (plan.summary.introduced === 0) return DEFAULT_SUBLINE;
+  const welcome = plan.returning ? "Welcome back. " : "";
+  if (plan.due > 0) return `${welcome}Reviews are ready.`;
+  if (plan.newToday.length > 0) return `${welcome}New Names are ready.`;
+  return "You're all caught up for now.";
+}
 
 export function HomeView() {
   const progress = useProgress();
   const now = useNow();
-
-  if (progress.status === "loading") return <HomeSkeleton />;
-
-  const { cards, preferences, reviewsToday, lastActivityAt } = progress;
-  const summary = summarizeProgress(NAMES, cards, now);
-  const today = localDayKey(now);
-  const learnedToday = countIntroducedOn(cards.values(), today);
-  const newAvailable = selectNewNames(
-    NAMES,
-    cards,
-    remainingNewToday(cards, preferences, now),
-  ).length;
-  const due = summary.dueNow;
-  const firstVisit = summary.introduced === 0;
-  const returning =
-    lastActivityAt !== null && localDayKey(new Date(lastActivityAt)) !== today;
-  const nextDue = nextDueDate(cards.values());
-  const unavailable = progress.status === "unavailable";
-
-  let subline: string;
-  if (unavailable)
-    subline = "Explore the 99 Names. Progress can't be saved in this browser.";
-  else if (firstVisit) subline = DEFAULT_SUBLINE;
-  else if (due > 0)
-    subline = `${returning ? "Welcome back. " : ""}You have ${namesLabel(due)} ready to review.`;
-  else if (newAvailable > 0)
-    subline = `${returning ? "Welcome back. " : ""}Today's new Names are ready when you are.`;
-  else subline = "You're all caught up for now.";
-
-  const todayParts = [
-    learnedToday > 0 && `learned ${namesLabel(learnedToday)}`,
-    reviewsToday > 0 && `completed ${plural(reviewsToday, "review")}`,
-  ].filter(Boolean);
-
-  const mosaicItems = NAMES.map((name) => ({
-    id: name.id,
-    order: name.order,
-    label: name.transliteration,
-    status: getStatus(cards.get(name.id)),
-  }));
+  const plan = progress.status === "loading" ? null : planHome(progress, now);
 
   return (
     <Page width="wide">
-      <div className={HOME_GRID}>
-        <div className="mb-4 lg:col-start-1 lg:row-start-1 lg:mb-0">
-          <HomeHeader subline={subline} />
-
-          {!unavailable && (
-            <NextStep
-              due={due}
-              newAvailable={newAvailable}
-              firstVisit={firstVisit}
-              allIntroduced={summary.introduced === summary.total}
-              nextDue={nextDue ? formatDue(nextDue, now) : null}
-            />
-          )}
-
-          {!unavailable && due > 0 && newAvailable > 0 && (
-            <ButtonLink
-              href="/learn"
-              variant="secondary"
-              size="lg"
-              block
-              className="mt-3"
-            >
-              Learn {newAvailable} new {newAvailable === 1 ? "Name" : "Names"}
-            </ButtonLink>
-          )}
-
-          {todayParts.length > 0 && (
-            <p className="mt-6 text-sm text-ink-2">
-              Today you {todayParts.join(" and ")}.
-            </p>
-          )}
-
-          {firstVisit && !unavailable && <HowItWorks />}
-        </div>
-
-        <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <Card className="p-5 sm:p-6">
-            <div className="flex items-baseline justify-between gap-4">
-              <h2 className="text-base font-semibold text-ink">
-                Your progress
-              </h2>
-              <Link
-                href="/progress"
-                className="-my-2 rounded-lg py-2 text-sm font-medium text-primary-soft-ink underline-offset-4 hover:underline"
-              >
-                See details
-              </Link>
-            </div>
-            <p className="mt-1 text-sm text-ink-2">
-              <span className="font-serif text-[1.625rem] text-ink tabular-nums">
-                {summary.introduced}
-              </span>{" "}
-              of {summary.total} Names introduced
-            </p>
-            <Mosaic
-              className="mt-5"
-              items={mosaicItems}
-              label={`${summary.introduced} of ${summary.total} Names introduced: ${summary.counts.strong} strong, ${summary.counts.reviewing} reviewing, ${summary.counts.learning} learning.`}
-            />
-            <MosaicLegend counts={summary.counts} className="mt-5" />
-          </Card>
-        </div>
-
-        <div className="lg:col-start-1 lg:row-start-2">
-          <NameOfTheDay name={getNameOfTheDay(now)} />
-        </div>
-      </div>
+      <header className="mb-7">
+        <h1 className="font-serif text-[2.25rem] leading-[1.05] tracking-[-0.015em] text-ink sm:text-[2.875rem]">
+          <DecodeText text="Assalamu alaikum" once="greeting" />
+        </h1>
+        {/* Short enough for one line on a phone, so changing it moves nothing. */}
+        <p className="mt-2.5 text-[1.0625rem] leading-relaxed text-ink-2">
+          {plan ? sublineFor(progress.status, plan) : DEFAULT_SUBLINE}
+        </p>
+      </header>
+      <SkeletonHandoff
+        ready={plan !== null}
+        skeleton={<HomeSkeleton />}
+        label="Loading your progress"
+      >
+        {plan && <HomeContent plan={plan} now={now} />}
+      </SkeletonHandoff>
     </Page>
   );
 }
 
-function HomeHeader({ subline }: { subline: string }) {
+function HomeContent({ plan, now }: { plan: HomePlan; now: Date }) {
+  const { status, reviewsToday } = useProgress();
+  const { summary, metToday, newToday, due } = plan;
+  const available = status === "ready";
+  const firstVisit = summary.introduced === 0;
+  const todayParts = [
+    metToday.length > 0 && `met ${plural(metToday.length, "new Name")}`,
+    reviewsToday > 0 && `completed ${plural(reviewsToday, "review")}`,
+  ].filter(Boolean);
+
   return (
-    <header className="mb-7">
-      <h1 className="font-serif text-[2.375rem] leading-[1.05] tracking-[-0.015em] text-ink sm:text-[2.875rem]">
-        Assalamu alaikum
-      </h1>
-      <p className="mt-2.5 text-[1.0625rem] leading-relaxed text-ink-2">
-        {subline}
-      </p>
-    </header>
+    <div className={HOME_GRID}>
+      <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+        {available ? (
+          <>
+            <NextStep plan={plan} />
+            {due > 0 && newToday.length > 0 && (
+              <ButtonLink
+                href="/learn"
+                variant="secondary"
+                size="lg"
+                block
+                className="mt-3"
+              >
+                Learn {plural(newToday.length, "new Name")}
+              </ButtonLink>
+            )}
+            {!firstVisit && <NameModeSuggestion now={now} />}
+            <TodaysNames met={metToday} ahead={newToday} />
+            {todayParts.length > 0 && (
+              <p className="mt-4 text-sm text-ink-2">
+                Today you {todayParts.join(" and ")}.
+              </p>
+            )}
+          </>
+        ) : (
+          <ButtonLink href="/explore" size="lg" block>
+            Explore the Names
+          </ButtonLink>
+        )}
+        {(!firstVisit || !available) && <PracticeLink />}
+        {firstVisit && available && <HowItWorks />}
+      </div>
+
+      <div className={PROGRESS_COLUMN}>
+        <ProgressCard plan={plan} />
+      </div>
+
+      <div className="lg:col-start-1 lg:row-start-2">
+        <NameOfTheDay name={getNameOfTheDay(now)} />
+      </div>
+    </div>
+  );
+}
+
+function ProgressCard({ plan }: { plan: HomePlan }) {
+  const { cards, nameCards } = useProgress();
+  const [measure, setMeasure] = useState<Measure>("names");
+  const { summary } = plan;
+
+  return (
+    <Card as="section" className="p-5 sm:p-6">
+      <ProgressCardHeading />
+      <div className="mt-2">
+        <StrongSummary summary={summary} />
+        <p className="text-sm text-ink-2">
+          {summary.introduced} of {summary.total} Names introduced
+        </p>
+      </div>
+      <div className="mt-5">
+        <MeasureSwitch value={measure} onChange={setMeasure} />
+      </div>
+      <Mosaic
+        className="mt-5"
+        items={mosaicItems(measure, cards, nameCards)}
+        label={mosaicLabel(measure, summary[measure])}
+      />
+      <MosaicLegend counts={summary[measure].counts} className="mt-5" />
+    </Card>
+  );
+}
+
+function ProgressCardHeading() {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <h2 className="text-base font-semibold text-ink">Your progress</h2>
+      <Link
+        href="/progress"
+        className="-my-2 -mr-2 inline-flex h-11 items-center rounded-xl px-2 text-sm font-medium text-primary-soft-ink underline-offset-4 hover:underline"
+      >
+        See details
+      </Link>
+    </div>
   );
 }
 
 const HERO_STAR_OUTER = starPoints(200, 2);
 const HERO_STAR_INNER = starPoints(200, 38);
 
-function NextStep({
-  due,
-  newAvailable,
-  firstVisit,
-  allIntroduced,
-  nextDue,
-}: {
-  due: number;
-  newAvailable: number;
-  firstVisit: boolean;
-  allIntroduced: boolean;
-  nextDue: string | null;
-}) {
+/** What a review will ask for, the Names before their meanings. */
+function describeDue({ due, dueNames, dueMeanings }: HomePlan) {
+  const parts = [
+    dueNames > 0 && plural(dueNames, "Name"),
+    dueMeanings > 0 && plural(dueMeanings, "meaning"),
+  ].filter(Boolean);
+  const limit =
+    due > REVIEW_SESSION_LIMIT
+      ? ` Up to ${REVIEW_SESSION_LIMIT} at a time.`
+      : "";
+  return `Recall ${parts.join(", then ")}.${limit}`;
+}
+
+function NextStep({ plan }: { plan: HomePlan }) {
+  const { summary, due, newToday, nextDue } = plan;
+  const firstVisit = summary.introduced === 0;
+  const allIntroduced = summary.introduced === summary.total;
+  const count = newToday.length;
+
   let title: string;
   let body: string;
   let action: { href: string; label: string };
 
   if (due > 0) {
-    title = `Review ${namesLabel(due)}`;
-    body = "Recall each meaning, then rate how well you remembered it.";
+    title = `${plural(due, "review")} ready`;
+    body = describeDue(plan);
     action = { href: "/review", label: "Start review" };
-  } else if (newAvailable > 0) {
+  } else if (count > 0) {
     title = firstVisit
-      ? `Begin with ${namesLabel(newAvailable)}`
-      : `Learn ${newAvailable} new ${newAvailable === 1 ? "Name" : "Names"}`;
-    body = "Meet each Name, then practise recalling its meaning.";
+      ? `Begin with ${plural(count, "Name")}`
+      : `Learn ${plural(count, "new Name")}`;
+    body = "Meet each Name and recall it, then learn its meaning.";
     action = {
       href: "/learn",
       label: firstVisit ? "Start learning" : "Continue learning",
@@ -222,7 +282,8 @@ function NextStep({
       </svg>
       <h2
         id="next-step-title"
-        className="max-w-[18ch] font-serif text-[2rem] leading-[1.08] tracking-[-0.01em] sm:text-[2.375rem]"
+        tabIndex={-1}
+        className="max-w-[18ch] font-serif text-[2rem] leading-[1.08] tracking-[-0.01em] outline-none sm:text-[2.375rem]"
       >
         {title}
       </h2>
@@ -238,10 +299,10 @@ function NextStep({
       >
         {action.label}
       </ButtonLink>
-      {!allIntroduced && due === 0 && newAvailable === 0 && (
+      {!allIntroduced && due === 0 && count === 0 && (
         <Link
           href="/learn?more=1"
-          className="mt-3 block rounded-lg py-2 text-center text-sm font-medium text-hero-ink-2 underline-offset-4 hover:text-hero-ink hover:underline"
+          className="mt-2 flex h-11 items-center justify-center rounded-xl text-sm font-medium text-hero-ink-2 underline-offset-4 hover:text-hero-ink hover:underline"
         >
           Learn more today
         </Link>
@@ -250,15 +311,32 @@ function NextStep({
   );
 }
 
+function PracticeLink() {
+  return (
+    <Link
+      href="/practice"
+      className="group mt-4 flex min-h-11 items-center gap-1 rounded-xl text-sm font-medium text-primary-soft-ink underline-offset-4 hover:underline"
+    >
+      Practise a set, or recite from memory
+      <ChevronRight
+        aria-hidden="true"
+        className="size-4 shrink-0 transition-transform duration-base group-hover:translate-x-0.5"
+      />
+    </Link>
+  );
+}
+
+const HOW_IT_WORKS = [
+  ["Meet a Name", "See it in Arabic, with its transliteration and meaning."],
+  ["Recall the Name first", "From its meaning, bring the Name to mind."],
+  ["Then its meaning", "From the Name, remember what it means."],
+  [
+    "Review at the right time",
+    "What you find hard comes back sooner. What you know well comes back later.",
+  ],
+];
+
 function HowItWorks() {
-  const steps = [
-    ["Meet a Name", "See it in Arabic, with its transliteration and meaning."],
-    ["Recall it", "Before the meaning is shown, try to remember it yourself."],
-    [
-      "Review at the right time",
-      "Names you find hard come back sooner. Names you know well come back later.",
-    ],
-  ];
   return (
     <section
       aria-labelledby="how-it-works"
@@ -268,7 +346,7 @@ function HowItWorks() {
         How it works
       </h2>
       <ol className="mt-4 space-y-4">
-        {steps.map(([title, text], i) => (
+        {HOW_IT_WORKS.map(([title, text], i) => (
           <li key={title} className="flex gap-4">
             <span
               aria-hidden="true"
@@ -296,13 +374,13 @@ function NameOfTheDay({ name }: { name: DivineName }) {
   return (
     <Link
       href={`/names/${name.id}`}
-      className="group block rounded-3xl border border-line bg-surface p-5 shadow-card transition-colors duration-200 hover:border-line-strong sm:p-6"
+      className="group block rounded-3xl border border-line bg-surface p-5 shadow-card transition-colors duration-base hover:border-line-strong sm:p-6"
     >
       <span className="flex items-center justify-between text-base font-semibold text-ink">
         Name of the day
         <ChevronRight
           aria-hidden="true"
-          className="size-4 text-ink-3 transition-transform duration-200 group-hover:translate-x-0.5"
+          className="size-4 text-ink-3 transition-transform duration-base group-hover:translate-x-0.5"
         />
       </span>
       <span className="mt-3 flex items-end justify-between gap-4">
@@ -320,20 +398,23 @@ function NameOfTheDay({ name }: { name: DivineName }) {
   );
 }
 
-/** The greeting renders at once; only the progress-dependent parts wait. */
+/** Takes the same space as the content it stands in for. */
 function HomeSkeleton() {
   return (
-    <Page width="wide">
-      <div aria-busy="true" className={HOME_GRID}>
-        <span className="sr-only" role="status">
-          Loading your progress
-        </span>
-        <div className="mb-4 lg:col-start-1 lg:row-start-1 lg:mb-0">
-          <HomeHeader subline={DEFAULT_SUBLINE} />
-          <div className="h-64 animate-pulse rounded-[1.75rem] bg-surface-2" />
-        </div>
-        <div className="h-80 animate-pulse rounded-3xl bg-surface-2 lg:col-start-2 lg:row-span-2 lg:row-start-1" />
+    <div className={HOME_GRID}>
+      <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+        <Skeleton className="h-[14.25rem] rounded-[1.75rem] sm:h-[15.75rem]" />
+        <Skeleton className="mt-8 h-6 w-32 rounded-xl" />
+        <Skeleton className="mt-3 h-20 w-56 rounded-2xl" />
       </div>
-    </Page>
+      <Card className={`p-5 sm:p-6 ${PROGRESS_COLUMN}`}>
+        <Skeleton className="h-6 w-32 rounded-xl" />
+        <Skeleton className="mt-3 h-10 w-60 max-w-full rounded-xl" />
+        <Skeleton className="mt-2 h-5 w-44 rounded-xl" />
+        <Skeleton className="mt-5 h-[3.25rem] rounded-2xl" />
+        <Skeleton className="mt-5 aspect-[11/9] w-full rounded-2xl" />
+        <Skeleton className="mt-5 h-12 rounded-xl" />
+      </Card>
+    </div>
   );
 }

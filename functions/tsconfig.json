@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["esnext"],
+    "types": ["@cloudflare/workers-types"],
+    "allowJs": false,
+    "incremental": false,
+    "plugins": [],
+    "paths": {}
+  },
+  "include": ["**/*.ts"],
+  "exclude": []
+}

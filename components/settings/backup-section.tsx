@@ -5,15 +5,16 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Card, Section } from "@/components/ui/page";
+import { ProgressButton } from "@/components/ui/progress-button";
 import { useProgress } from "@/hooks/use-progress";
+import { useSync } from "@/hooks/use-sync";
 import { cn } from "@/lib/cn";
 import {
   BackupError,
   backupFileName,
-  createBackup,
+  exportBackup,
   MAX_BACKUP_BYTES,
   parseBackup,
-  serializeBackup,
   type ParsedBackup,
 } from "@/lib/storage/backup";
 
@@ -43,10 +44,13 @@ function download(text: string, filename: string) {
 export function BackupSection() {
   const progress = useProgress();
   const { status, getRollbackSavedAt } = progress;
+  const sync = useSync();
+  const syncOn = sync.available && Boolean(sync.settings?.enabled);
   const fileInput = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<ParsedBackup | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [rollbackAt, setRollbackAt] = useState<string | null>(null);
   const ready = status === "ready";
 
@@ -62,22 +66,20 @@ export function BackupSection() {
   }, [ready, getRollbackSavedAt]);
 
   async function exportProgress() {
-    setBusy(true);
     setMessage(null);
-    try {
-      const now = new Date();
-      const filename = backupFileName(now);
-      const snapshot = await progress.exportSnapshot();
-      download(serializeBackup(createBackup(snapshot, now)), filename);
-      setMessage({ tone: "success", text: `Backup saved as ${filename}.` });
-    } catch {
-      setMessage({
-        tone: "error",
-        text: "The backup couldn't be created. Please try again.",
-      });
-    } finally {
-      setBusy(false);
-    }
+    const now = new Date();
+    const filename = backupFileName(now);
+    const snapshot = await progress.exportSnapshot();
+    const { text, omittedReviews } = exportBackup(snapshot, now);
+    download(text, filename);
+    setMessage({
+      tone: "success",
+      text: `Backup saved as ${filename}.${
+        omittedReviews > 0
+          ? ` Your history is too long for one file, so the oldest ${count(omittedReviews, "review")} ${omittedReviews === 1 ? "was" : "were"} left out. Your progress and schedule are complete.`
+          : ""
+      }`,
+    });
   }
 
   async function chooseFile(event: ChangeEvent<HTMLInputElement>) {
@@ -110,15 +112,12 @@ export function BackupSection() {
     setBusy(true);
     try {
       await progress.replaceProgress(pending.snapshot);
+      // Replacing progress also turned sync off, in the same save.
+      await sync.refresh();
       setRollbackAt(await getRollbackSavedAt());
       setMessage({
         tone: "success",
-        text: "Progress imported. Your previous progress was kept, so you can undo this.",
-      });
-    } catch {
-      setMessage({
-        tone: "error",
-        text: "The import didn't complete, so nothing was changed. Please try again.",
+        text: `Progress imported. Your previous progress was kept, so you can switch back.${syncOn ? " Sync is off on this device." : ""}`,
       });
     } finally {
       setPending(null);
@@ -126,19 +125,20 @@ export function BackupSection() {
     }
   }
 
-  async function undoImport() {
+  async function restorePrevious() {
     setBusy(true);
     setMessage(null);
     try {
       await progress.restoreRollback();
-      setRollbackAt(null);
-      setMessage({ tone: "success", text: "Your previous progress is back." });
-    } catch {
+      // This turned sync off too.
+      await sync.refresh();
+      setRollbackAt(await getRollbackSavedAt());
       setMessage({
-        tone: "error",
-        text: "Your previous progress couldn't be restored. Please try again.",
+        tone: "success",
+        text: `Your previous progress is back.${syncOn ? " Sync is off on this device." : ""}`,
       });
     } finally {
+      setRestoring(false);
       setBusy(false);
     }
   }
@@ -149,19 +149,28 @@ export function BackupSection() {
     <Section title="Backup">
       <Card className="p-5 sm:p-6">
         <p className="text-[0.9375rem] leading-relaxed text-ink-2">
-          Your progress is saved only in this browser on this device. Export a
-          backup from time to time, and use it to restore your progress here or
-          on another device.
+          {syncOn
+            ? "Sync keeps an encrypted copy of your progress, but a backup is a file you control."
+            : "Your progress is saved only in this browser on this device."}{" "}
+          Export a backup from time to time, and use it to restore your progress
+          here or on another device.
         </p>
         <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          <Button
+          <ProgressButton
             variant="secondary"
-            onClick={exportProgress}
+            doneLabel="Exported"
+            onRun={exportProgress}
+            onError={() =>
+              setMessage({
+                tone: "error",
+                text: "The backup couldn't be created. Please try again.",
+              })
+            }
             disabled={!ready || busy}
           >
             <Download aria-hidden="true" className="size-4" />
             Export progress
-          </Button>
+          </ProgressButton>
           <Button
             variant="secondary"
             onClick={() => fileInput.current?.click()}
@@ -184,17 +193,17 @@ export function BackupSection() {
         {rollbackAt && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-2 px-4 py-3">
             <p className="text-sm text-ink-2">
-              You replaced your progress on{" "}
-              {dateTime.format(new Date(rollbackAt))}.
+              The progress you replaced on{" "}
+              {dateTime.format(new Date(rollbackAt))} is still kept.
             </p>
             <Button
               variant="ghost"
               size="sm"
-              onClick={undoImport}
+              onClick={() => setRestoring(true)}
               disabled={busy}
             >
               <Undo2 aria-hidden="true" className="size-4" />
-              Undo import
+              Switch back
             </Button>
           </div>
         )}
@@ -226,9 +235,18 @@ export function BackupSection() {
             >
               Cancel
             </Button>
-            <Button onClick={confirmImport} disabled={busy}>
+            <ProgressButton
+              doneLabel="Imported"
+              onRun={confirmImport}
+              onError={() =>
+                setMessage({
+                  tone: "error",
+                  text: "The import didn't complete, so nothing was changed. Please try again.",
+                })
+              }
+            >
               Replace progress
-            </Button>
+            </ProgressButton>
           </>
         }
       >
@@ -243,8 +261,14 @@ export function BackupSection() {
             <p className="mt-3">
               Importing replaces the progress on this device (
               {count(currentIntroduced, "Name")} introduced). Your current
-              progress is kept, so you can undo the import afterwards.
+              progress is kept, so you can switch back afterwards.
             </p>
+            {syncOn && (
+              <p className="mt-3">
+                Sync will be turned off on this device, because it would merge
+                the replaced progress back in.
+              </p>
+            )}
             {pending.summary.unknownNames > 0 && (
               <p className="mt-3">
                 It also includes {count(pending.summary.unknownNames, "Name")}{" "}
@@ -253,6 +277,47 @@ export function BackupSection() {
               </p>
             )}
           </>
+        )}
+      </Dialog>
+
+      <Dialog
+        open={restoring}
+        onClose={() => setRestoring(false)}
+        title="Switch back to your previous progress?"
+        actions={
+          <>
+            <Button
+              variant="quiet"
+              onClick={() => setRestoring(false)}
+              disabled={busy}
+            >
+              Cancel
+            </Button>
+            <ProgressButton
+              doneLabel="Switched"
+              onRun={restorePrevious}
+              onError={() =>
+                setMessage({
+                  tone: "error",
+                  text: "Your previous progress couldn't be restored. Please try again.",
+                })
+              }
+            >
+              Switch back
+            </ProgressButton>
+          </>
+        }
+      >
+        <p>
+          It replaces the progress on this device, including anything you
+          learned since. What you have now is kept in its place, so you can
+          change your mind.
+        </p>
+        {syncOn && (
+          <p className="mt-3">
+            Sync will be turned off on this device, because it would mix the two
+            together.
+          </p>
         )}
       </Dialog>
     </Section>

@@ -8,7 +8,7 @@ import {
   NAMES,
   SOURCES,
 } from "@/lib/content/names";
-import { REPOSITORY_URL } from "@/lib/site";
+import { REPOSITORY_URL, SYNC_ENABLED } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Sources & methodology",
@@ -237,15 +237,37 @@ export default function SourcesPage() {
 
         <Block id="privacy" title="Privacy">
           <p>
-            Know His Names has no accounts, no advertising and no tracking. Your
-            progress is stored only in this browser on this device and is never
-            sent to a server. Backup files you export stay wherever you save
-            them.
+            Know His Names has no accounts, no advertising and no tracking.{" "}
+            {SYNC_ENABLED
+              ? "Your progress stays in this browser on this device unless you turn on sync."
+              : "Your progress is stored only in this browser on this device and is never sent to a server."}{" "}
+            Backup files you export stay wherever you save them.
           </p>
+          {SYNC_ENABLED && (
+            <>
+              <p>
+                If you turn on sync, an encrypted copy of your progress is kept
+                at Cloudflare, which hosts this app. It is encrypted on your
+                device with your private code, and the code is never sent, so
+                the service can&apos;t read it. You can delete the copy from
+                Settings at any time. A copy that goes unused for 12 months is
+                removed the next time someone turns on sync.
+              </p>
+              <p>
+                To limit how many new codes one network can create, a scrambled
+                form (a keyed hash) of your IP address is kept when you create
+                one. It is used only for that day&apos;s limit and is removed
+                the next time anyone syncs on a later day. As with any website,
+                Cloudflare can see ordinary connection data, such as your IP
+                address and when you connect.
+              </p>
+            </>
+          )}
           <p>
-            Because progress lives on your device, clearing this site&apos;s
-            data or losing the device removes it. Export a backup from Settings
-            to keep a copy.
+            Clearing this site&apos;s data or losing the device removes the
+            progress stored on it
+            {SYNC_ENABLED && ", along with your sync code"}. Export a backup
+            from Settings to keep a copy.
           </p>
         </Block>
       </div>

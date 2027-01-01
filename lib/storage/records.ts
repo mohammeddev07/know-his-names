@@ -1,9 +1,11 @@
 import * as z from "zod/mini";
 import {
+  ANSWER_STYLES,
   CARD_TYPES,
   NAME_ANSWER_STYLES,
   NEW_NAMES_PER_DAY_OPTIONS,
   REVIEW_MODES,
+  SET_NUMBERS,
 } from "@/lib/learning/types";
 
 /**
@@ -44,6 +46,44 @@ export const reviewEventSchema = z.object({
   rating: z.enum(["again", "hard", "good", "easy"]),
   previousState: scheduleStateSchema,
   resultingState: scheduleStateSchema,
+  answerStyle: z.optional(z.enum(ANSWER_STYLES)),
+});
+
+const scope = z.union([
+  z.literal("all"),
+  ...SET_NUMBERS.map((n) => z.literal(n)),
+]);
+const nameIds = z.array(id).check(z.maxLength(99));
+
+export const recitationSchema = z.object({
+  id,
+  completedAt: isoDate,
+  scope,
+  total: z.int().check(z.gte(1), z.lte(99)),
+  missed: nameIds,
+});
+
+export const recitationDraftSchema = z.object({
+  scope,
+  position: count,
+  missed: nameIds,
+  startedAt: isoDate,
+});
+
+export const savedNameSchema = z.object({
+  nameId: id,
+  saved: z.boolean(),
+  updatedAt: isoDate,
+});
+
+export const syncSettingsSchema = z.object({
+  code: z.string().check(z.minLength(1), z.maxLength(100)),
+  enabled: z.boolean(),
+  /** Vault revision last merged into this device; 0 before the first sync. */
+  revision: count,
+  lastSyncedAt: z.nullable(isoDate),
+  /** An import replaced this device's progress, so the code is now stale. */
+  offReason: z.optional(z.enum(["manual", "import", "deleted"])),
 });
 
 export const preferencesSchema = z.object({
@@ -51,6 +91,6 @@ export const preferencesSchema = z.object({
   theme: z.enum(["system", "light", "dark"]),
   showTransliteration: z.boolean(),
   // Added after v1: older stored and imported preferences lack these.
-  reviewMode: z._default(z.enum(REVIEW_MODES), "meaning"),
-  nameAnswerStyle: z._default(z.enum(NAME_ANSWER_STYLES), "choice"),
+  reviewMode: z._default(z.enum(REVIEW_MODES), "mixed"),
+  nameAnswerStyle: z._default(z.enum(NAME_ANSWER_STYLES), "auto"),
 });

@@ -5,6 +5,7 @@ import { ExploreView } from "@/components/explore/explore-view";
 import { HomeView } from "@/components/home/home-view";
 import { LearnSession } from "@/components/learning/learn-session";
 import { ReviewSession } from "@/components/learning/review-session";
+import { ProgressContext } from "@/hooks/use-progress";
 import { DEFAULT_PREFERENCES } from "@/lib/learning/types";
 import {
   cardsByName,
@@ -36,6 +37,11 @@ describe("home", () => {
       screen.getByRole("link", { name: "Start learning" }),
     ).toHaveAttribute("href", "/learn");
     expect(screen.getByRole("heading", { name: "How it works" })).toBeVisible();
+    const steps = within(
+      screen.getByRole("region", { name: "How it works" }),
+    ).getAllByRole("listitem");
+    expect(steps[1]).toHaveTextContent("Recall the Name first");
+    expect(steps[2]).toHaveTextContent("Then its meaning");
     expect(screen.getByText(/No account needed/)).toBeVisible();
   });
 
@@ -44,9 +50,11 @@ describe("home", () => {
       cards: cardsByName(reviewCard("ar-rahman"), reviewCard("ar-rahim")),
     });
     renderWithProgress(<HomeView />, value);
+    // Two due meanings, and the same two Names not yet practised as Names.
     expect(
-      screen.getByRole("heading", { name: "Review 2 Names" }),
+      screen.getByRole("heading", { name: "4 reviews ready" }),
     ).toBeVisible();
+    expect(screen.getByText("Recall 2 Names, then 2 meanings.")).toBeVisible();
     expect(screen.getByRole("link", { name: "Start review" })).toHaveAttribute(
       "href",
       "/review",
@@ -67,13 +75,19 @@ describe("home", () => {
   });
 });
 
+const openSearch = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByRole("button", { name: "Search the Names" }));
+  return screen.getByRole("searchbox", { name: "Search the Names" });
+};
+
 describe("explore", () => {
   it("lists all 99 Names and finds them by meaning, name or number", async () => {
     const user = userEvent.setup();
     renderWithProgress(<ExploreView />);
     expect(screen.getAllByRole("listitem")).toHaveLength(99);
 
-    const search = screen.getByRole("searchbox", { name: "Search the Names" });
+    const search = await openSearch(user);
+    expect(search).toHaveFocus();
     await user.type(search, "king");
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
     expect(screen.getByRole("link", { name: /Al-Malik/ })).toHaveAttribute(
@@ -89,26 +103,38 @@ describe("explore", () => {
   it("shows a helpful empty state and a way back", async () => {
     const user = userEvent.setup();
     renderWithProgress(<ExploreView />);
-    await user.type(screen.getByRole("searchbox"), "zzzz");
+    await user.type(await openSearch(user), "zzzz");
     expect(screen.getByText("No Names match")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Show all Names" }));
     expect(screen.getAllByRole("listitem")).toHaveLength(99);
+    expect(screen.getByRole("status")).toHaveTextContent("99 Names");
+    expect(screen.getByRole("status")).toHaveFocus();
   });
 
-  it("filters by learning status", async () => {
+  it("filters by how well the Name is known, not its meaning", async () => {
     const user = userEvent.setup();
     const value = mockProgress({
-      cards: cardsByName(reviewCard("al-malik", { stability: 40 })),
+      cards: cardsByName(
+        reviewCard("al-malik", { stability: 40 }),
+        reviewCard("ar-rahman", { stability: 40 }),
+      ),
+      nameCards: cardsByName(reviewCard("al-malik", { stability: 40 })),
     });
     renderWithProgress(<ExploreView />, value);
     const filters = screen.getByRole("group", {
-      name: "Filter by learning status",
+      name: "Filter by how well you know the Name",
     });
     await user.click(within(filters).getByRole("button", { name: /Strong/ }));
     expect(
       within(filters).getByRole("button", { name: /Strong/ }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /Al-Malik/ })).toBeVisible();
+
+    // A strong meaning alone still counts as learning the Name.
+    await user.click(within(filters).getByRole("button", { name: /Learning/ }));
+    expect(screen.getByRole("link", { name: /Ar-Raḥmān/ })).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("1 Name · Learning");
   });
 });
 
@@ -216,10 +242,45 @@ describe("review modes", () => {
       updatePreferences: vi.fn(async () => {}),
     });
     renderWithProgress(<ReviewSession />, value);
-    expect(screen.getByRole("radio", { name: "Meaning" })).toBeChecked();
-    await userEvent.click(screen.getByRole("radio", { name: "Mixed" }));
+    expect(screen.getByRole("radio", { name: "Mixed" })).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: "Name" }));
     expect(value.updatePreferences).toHaveBeenCalledWith({
-      reviewMode: "mixed",
+      reviewMode: "name",
     });
+  });
+});
+
+describe("a sync during a review", () => {
+  it("keeps the card once its answer has been seen", async () => {
+    const mode = { ...DEFAULT_PREFERENCES, reviewMode: "meaning" as const };
+    const ago = (days: number) => ({
+      due: new Date(Date.now() - days * 86_400_000).toISOString(),
+    });
+    const first = mockProgress({
+      cards: cardsByName(reviewCard("ar-rahman", ago(1))),
+      preferences: mode,
+    });
+    const { rerender } = renderWithProgress(<ReviewSession />, first);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Reveal meaning" }),
+    );
+
+    // Another device's progress arrives, with a card that is more overdue.
+    const synced = mockProgress({
+      cards: cardsByName(
+        reviewCard("al-malik", ago(9)),
+        reviewCard("ar-rahman", ago(1)),
+      ),
+      preferences: mode,
+    });
+    rerender(
+      <ProgressContext value={synced}>
+        <ReviewSession />
+      </ProgressContext>,
+    );
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Ar-Raḥmān",
+    );
+    expect(screen.getByRole("button", { name: /^Good/ })).toBeVisible();
   });
 });

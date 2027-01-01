@@ -28,7 +28,7 @@ export function SegmentedControl<T extends string | number>({
 }: SegmentedControlProps<T>) {
   const name = useId();
   return (
-    <fieldset disabled={disabled} className="min-w-0">
+    <fieldset disabled={disabled} className="min-w-0 disabled:opacity-50">
       <legend
         className={cn("mb-2 text-sm text-ink-2", hideLegend && "sr-only")}
       >
@@ -47,10 +47,10 @@ export function SegmentedControl<T extends string | number>({
             />
             <span
               className={cn(
-                "flex h-11 items-center justify-center rounded-xl px-2 text-sm font-medium text-ink-2 transition-[background-color,color,box-shadow] duration-200 ease-calm",
+                "flex h-11 items-center justify-center rounded-xl px-2 text-sm font-medium text-ink-2 transition-[background-color,color,box-shadow] duration-base ease-calm",
                 "peer-checked:bg-surface peer-checked:text-ink peer-checked:shadow-card dark:peer-checked:bg-surface-3",
                 "peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-(--focus)",
-                "hover:text-ink",
+                "cursor-pointer peer-disabled:pointer-events-none hover:text-ink active:bg-surface-3/60",
               )}
             >
               {option.label}

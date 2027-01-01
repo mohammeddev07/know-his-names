@@ -53,7 +53,7 @@ export function ForecastBars({ days }: { days: readonly DayCount[] }) {
           <span className="flex h-24 w-full items-end" aria-hidden="true">
             <span
               className={cn(
-                "w-full rounded-t-md transition-[height] duration-300 ease-calm",
+                "w-full rounded-t-md transition-[height] duration-slow ease-calm",
                 d.count > 0 ? "bg-primary/75" : "bg-surface-3",
               )}
               style={{ height: `${Math.max(4, (d.count / max) * 100)}%` }}

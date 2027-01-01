@@ -13,7 +13,7 @@ interface StyleProps {
 
 const base =
   "inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap select-none " +
-  "transition-[background-color,color,border-color,box-shadow,transform] duration-200 ease-calm " +
+  "transition-[background-color,color,border-color,box-shadow,transform] duration-base ease-calm " +
   "active:scale-[0.985] disabled:pointer-events-none disabled:opacity-50 " +
   "aria-disabled:pointer-events-none aria-disabled:opacity-50";
 
@@ -41,7 +41,7 @@ export function buttonStyles({
   return cn(base, variants[variant], sizes[size], block && "w-full");
 }
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & StyleProps;
+export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & StyleProps;
 
 export function Button({
   variant,
@@ -87,7 +87,7 @@ export function IconButton({
     <button
       type={type}
       className={cn(
-        "inline-flex size-11 items-center justify-center rounded-full text-ink-2 transition-colors duration-200 hover:bg-surface-2 hover:text-ink",
+        "inline-flex size-11 items-center justify-center rounded-full text-ink-2 transition-[background-color,color,transform] duration-base ease-calm hover:bg-surface-2 hover:text-ink active:scale-95 disabled:pointer-events-none disabled:opacity-40 aria-disabled:pointer-events-none aria-disabled:opacity-40",
         className,
       )}
       {...props}

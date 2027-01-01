@@ -7,6 +7,7 @@ import {
   BackupError,
   backupFileName,
   createBackup,
+  exportBackup,
   MAX_BACKUP_BYTES,
   parseBackup,
   serializeBackup,
@@ -36,6 +37,17 @@ function snapshot(): ProgressSnapshot {
     ],
     reviews: [review],
     preferences: { ...DEFAULT_PREFERENCES, newNamesPerDay: 5 },
+    preferencesUpdatedAt: now.toISOString(),
+    recitations: [
+      {
+        id: "r1",
+        completedAt: now.toISOString(),
+        scope: 2,
+        total: 11,
+        missed: ["al-ghaffar"],
+      },
+    ],
+    saved: [{ nameId: "ar-rahim", saved: true, updatedAt: now.toISOString() }],
   };
 }
 
@@ -65,7 +77,7 @@ describe("backup serialisation", () => {
   it("includes format, version, export time, app version and all progress", () => {
     const backup = createBackup(snapshot(), now);
     expect(backup.format).toBe(BACKUP_FORMAT);
-    expect(backup.schemaVersion).toBe(1);
+    expect(backup.schemaVersion).toBe(2);
     expect(backup.exportedAt).toBe(now.toISOString());
     expect(backup.app.contentVersion).toBeTruthy();
     expect(backup.data.cards).toHaveLength(2);
@@ -93,6 +105,48 @@ describe("backup serialisation", () => {
 });
 
 describe("backup validation", () => {
+  it("accepts its own export after years of daily reviews", () => {
+    const base = snapshot();
+    // About 25 reviews a day for more than three years.
+    const reviews = Array.from({ length: 30_000 }, (_, i) => ({
+      ...base.reviews[0],
+      id: crypto.randomUUID(),
+      reviewedAt: new Date(now.getTime() + i * 60_000).toISOString(),
+    }));
+    const file = serializeBackup(createBackup({ ...base, reviews }, now));
+    expect(parseBackup(file).summary.reviews).toBe(30_000);
+  });
+
+  it("leaves out the oldest reviews rather than export what can't be imported", () => {
+    const base = snapshot();
+    const reviews = Array.from({ length: 500 }, (_, i) => ({
+      ...base.reviews[0],
+      id: `review-${i}`,
+      reviewedAt: new Date(now.getTime() + i * 60_000).toISOString(),
+    }));
+    const limit = 100_000;
+    const { text, omittedReviews } = exportBackup(
+      { ...base, reviews },
+      now,
+      limit,
+    );
+    expect(new TextEncoder().encode(text).byteLength).toBeLessThanOrEqual(
+      limit,
+    );
+    const restored = parseBackup(text).snapshot;
+    expect(omittedReviews).toBeGreaterThan(0);
+    expect(omittedReviews).toBeLessThan(450);
+    expect(restored.reviews).toEqual(reviews.slice(omittedReviews));
+    expect(restored.cards).toEqual(base.cards);
+  });
+
+  it("leaves nothing out of an ordinary export", () => {
+    expect(exportBackup(snapshot(), now)).toEqual({
+      text: serializeBackup(createBackup(snapshot(), now)),
+      omittedReviews: 0,
+    });
+  });
+
   it("rejects files that aren't JSON", () => {
     expect(errorCode("{ not json")).toBe("not-json");
     expect(errorCode("")).toBe("not-json");
@@ -115,7 +169,7 @@ describe("backup validation", () => {
       errorCode(backupText((b) => Object.assign(b, { schemaVersion: "1" }))),
     ).toBe("unsupported-version");
     expect(() =>
-      parseBackup(backupText((b) => Object.assign(b, { schemaVersion: 2 }))),
+      parseBackup(backupText((b) => Object.assign(b, { schemaVersion: 3 }))),
     ).toThrow(/newer version/);
   });
 
@@ -190,6 +244,7 @@ describe("backup restoration", () => {
 
     await repo.replaceAll(parseBackup(file).snapshot);
     expect(await repo.exportSnapshot()).toEqual({
+      ...original,
       cards: expect.arrayContaining(original.cards),
       reviews: original.reviews,
       preferences: original.preferences,
@@ -198,13 +253,21 @@ describe("backup restoration", () => {
 
   it("imports a backup made before name cards and mode preferences existed", () => {
     const text = backupText((b) => {
+      Object.assign(b, { schemaVersion: 1 });
+      const data = b.data as Record<string, unknown>;
+      delete data.recitations;
+      delete data.saved;
+      delete data.preferencesUpdatedAt;
       const prefs = b.data.preferences as Record<string, unknown>;
       delete prefs.reviewMode;
       delete prefs.nameAnswerStyle;
     });
-    const { preferences, cards } = parseBackup(text).snapshot;
-    expect(preferences.reviewMode).toBe("meaning");
-    expect(preferences.nameAnswerStyle).toBe("choice");
+    const { preferences, cards, recitations, saved } =
+      parseBackup(text).snapshot;
+    expect(recitations).toEqual([]);
+    expect(saved).toEqual([]);
+    expect(preferences.reviewMode).toBe("mixed");
+    expect(preferences.nameAnswerStyle).toBe("auto");
     expect(cards.every((card) => card.cardType === "meaning")).toBe(true);
   });
 
@@ -217,8 +280,10 @@ describe("backup restoration", () => {
         cardType: "name",
       });
     });
-    const { cards } = parseBackup(text).snapshot;
-    expect(cards.map((c) => c.id)).toContain("ar-rahim:name");
+    const { snapshot, summary } = parseBackup(text);
+    expect(snapshot.cards.map((c) => c.id)).toContain("ar-rahim:name");
+    // Two cards for one Name still count as one Name.
+    expect(summary.namesIntroduced).toBe(2);
   });
 
   it("can undo an import", async () => {

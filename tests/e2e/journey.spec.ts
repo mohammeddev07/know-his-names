@@ -1,45 +1,6 @@
 import fs from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-
-/**
- * Works through the current session. Ratings are used in order for each
- * recall, then Easy is used so the session can finish. After every action it
- * waits for the session to move on, so it never acts on an outgoing card.
- */
-async function completeSession(page: Page, ratings: string[] = []) {
-  const complete = page.getByRole("heading", { name: "Session complete" });
-  const progress = page.getByRole("progressbar");
-  const next = page.getByRole("button", { name: "Continue", exact: true });
-  const reveal = page.getByRole("button", { name: "Reveal meaning" });
-  let recall = 0;
-
-  for (let step = 0; step < 40; step++) {
-    await expect(complete.or(next).or(reveal)).toBeVisible();
-    if (await complete.isVisible()) return;
-
-    const before = await progress.getAttribute("aria-valuenow");
-    if (await reveal.isVisible()) {
-      await reveal.click();
-      const rating = ratings[recall++] ?? "Easy";
-      await page
-        .getByRole("button", { name: new RegExp(`^${rating}\\b`) })
-        .click();
-    } else {
-      await next.click();
-    }
-
-    await expect
-      .poll(
-        async () =>
-          (await complete.isVisible()) ||
-          (await progress
-            .getAttribute("aria-valuenow", { timeout: 500 })
-            .catch(() => before)) !== before,
-      )
-      .toBe(true);
-  }
-  throw new Error("The session did not finish");
-}
+import { completeSession, exportBackup, introduced } from "./helpers";
 
 async function clearProgress(page: Page) {
   await page.evaluate(
@@ -52,18 +13,6 @@ async function clearProgress(page: Page) {
       }),
   );
   await page.evaluate(() => localStorage.clear());
-}
-
-const introduced = (page: Page, n: number) =>
-  page.getByText(new RegExp(`^\\s*${n}\\s+of 99 Names introduced`));
-
-async function exportBackup(page: Page, path: string) {
-  await page.goto("/settings");
-  const downloading = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export progress" }).click();
-  const download = await downloading;
-  await download.saveAs(path);
-  return download.suggestedFilename();
 }
 
 test("a new learner learns, reviews, keeps progress, and restores it from a backup", async ({
@@ -100,7 +49,8 @@ test("a new learner learns, reviews, keeps progress, and restores it from a back
   );
   const backup = JSON.parse(fs.readFileSync(backupPath, "utf8"));
   expect(backup.format).toBe("know-his-names-backup");
-  expect(backup.data.cards).toHaveLength(3);
+  // A name card and a meaning card for each.
+  expect(backup.data.cards).toHaveLength(6);
   expect(backup.data.reviews.length).toBeGreaterThanOrEqual(4);
 
   // Test data is cleared: the app is back to a first visit.
@@ -124,45 +74,39 @@ test("a new learner learns, reviews, keeps progress, and restores it from a back
   await expect(introduced(page, 3)).toBeVisible();
 });
 
-test("practises the Name in Name mode and keeps it after a reload", async ({
+test("asks for each Name before its meaning, and keeps the chosen mode", async ({
   page,
 }, testInfo) => {
   await page.goto("/learn");
-  await completeSession(page);
+  const asked = await completeSession(page);
+  expect(asked).toEqual([
+    "name",
+    "name",
+    "name",
+    "meaning",
+    "meaning",
+    "meaning",
+  ]);
 
-  // Switches the review to Name mode and answers one question by choice.
-  await page.goto("/review");
+  await page.goto("/settings");
   await page
-    .locator("label")
-    .filter({ hasText: /^Name$/ })
+    .getByRole("group", { name: "Review mode" })
+    .locator("label", { hasText: "Meaning" })
     .click();
-  await expect(page.getByText("Which Name is this?")).toBeVisible();
-  // Keyboard focus stays on the chosen mode after the screen is rebuilt.
-  await expect(page.getByRole("radio", { name: "Name" })).toBeFocused();
-  await page
-    .getByRole("group", { name: "Choose the Name" })
-    .getByRole("button")
-    .first()
-    .click();
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  // The answer is saved before the session moves on; wait for that.
-  await expect(page.getByRole("progressbar")).toHaveAttribute(
-    "aria-valuenow",
-    "1",
-  );
-
-  // The mode and the answer survive a reload.
   await page.reload();
-  await expect(page.getByRole("radio", { name: "Name" })).toBeChecked();
-  await expect(page.getByText("Which Name is this?")).toBeVisible();
+  await expect(
+    page
+      .getByRole("group", { name: "Review mode" })
+      .getByRole("radio", { name: "Meaning" }),
+  ).toBeChecked();
 
   const backupPath = testInfo.outputPath("backup.json");
   await exportBackup(page, backupPath);
   const { data } = JSON.parse(fs.readFileSync(backupPath, "utf8"));
-  const kinds = data.cards.map((card: { cardType: string }) => card.cardType);
-  expect(kinds.filter((kind: string) => kind === "meaning")).toHaveLength(3);
-  expect(kinds.filter((kind: string) => kind === "name")).toHaveLength(1);
-  expect(data.preferences.reviewMode).toBe("name");
+  expect(data.preferences.reviewMode).toBe("meaning");
+  expect(
+    data.reviews.filter((r: { answerStyle?: string }) => r.answerStyle),
+  ).toHaveLength(6);
 });
 
 test("a damaged backup is rejected without changing progress", async ({
