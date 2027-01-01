@@ -58,7 +58,7 @@ describe("Name card, choice style", () => {
     expect(onRate).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(onRate).toHaveBeenCalledTimes(1);
-    expect(onRate).toHaveBeenCalledWith("good");
+    expect(onRate).toHaveBeenCalledWith("good", "choice");
   });
 
   it("reports a wrong answer as again and shows the right Name", async () => {
@@ -68,7 +68,7 @@ describe("Name card, choice style", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Not quite");
     expect(screen.getByRole("status")).toHaveTextContent(name.transliteration);
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(onRate).toHaveBeenCalledWith("again");
+    expect(onRate).toHaveBeenCalledWith("again", "choice");
   });
 
   it("locks the answer after the first tap", async () => {
@@ -78,7 +78,7 @@ describe("Name card, choice style", () => {
     await user.click(option(met[1].transliteration));
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(onRate).toHaveBeenCalledTimes(1);
-    expect(onRate).toHaveBeenCalledWith("good");
+    expect(onRate).toHaveBeenCalledWith("good", "choice");
   });
 
   it("can't be answered while a rating is saving", () => {
@@ -96,7 +96,7 @@ describe("Name card, choice style", () => {
     await user.click(screen.getByRole("button", { name: "Reveal Name" }));
     expect(screen.getByText(name.arabic)).toBeVisible();
     await user.click(screen.getByRole("button", { name: /^Good/ }));
-    expect(onRate).toHaveBeenCalledWith("good");
+    expect(onRate).toHaveBeenCalledWith("good", "reveal");
   });
 });
 
@@ -108,6 +108,6 @@ describe("Name card, reveal style", () => {
     await user.keyboard(" ");
     expect(screen.getByText(name.arabic)).toBeVisible();
     await user.keyboard("3");
-    expect(onRate).toHaveBeenCalledWith("good");
+    expect(onRate).toHaveBeenCalledWith("good", "reveal");
   });
 });

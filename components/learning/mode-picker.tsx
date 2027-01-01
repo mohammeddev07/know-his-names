@@ -4,8 +4,8 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { ReviewMode } from "@/lib/learning/types";
 
 export const REVIEW_MODE_OPTIONS: { value: ReviewMode; label: string }[] = [
-  { value: "meaning", label: "Meaning" },
   { value: "name", label: "Name" },
+  { value: "meaning", label: "Meaning" },
   { value: "mixed", label: "Mixed" },
 ];
 

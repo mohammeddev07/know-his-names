@@ -12,13 +12,21 @@ import {
   ProgressContext,
   type ProgressContextValue,
   type ProgressStatus,
+  type SyncStorage,
 } from "@/hooks/use-progress";
 import { getNameById } from "@/lib/content/names";
+import { createId } from "@/lib/id";
 import { startOfLocalDay } from "@/lib/learning/dates";
+import { scoreRecitation } from "@/lib/learning/recitation";
 import {
   DEFAULT_PREFERENCES,
+  type AnswerStyle,
   type CardState,
   type CardType,
+  type NewRecitation,
+  type RecitationDraft,
+  type RecitationResult,
+  type SavedName,
   type UserPreferences,
 } from "@/lib/learning/types";
 import { FsrsReviewScheduler } from "@/lib/srs/scheduler";
@@ -39,6 +47,9 @@ interface State {
   preferences: UserPreferences;
   reviewsToday: number;
   lastActivityAt: string | null;
+  saved: Map<string, SavedName>;
+  recitations: RecitationResult[];
+  recitationDraft: RecitationDraft | null;
 }
 
 const mapKey = (cardType: CardType) =>
@@ -68,18 +79,32 @@ function splitByType(cards: CardState[]) {
   return { cards: meaning, nameCards: name };
 }
 
+const savedById = (entries: SavedName[]) =>
+  new Map(
+    entries
+      .filter((entry) => entry.saved && getNameById(entry.nameId))
+      .map((entry) => [entry.nameId, entry]),
+  );
+
 async function readState(repo: ProgressRepository): Promise<State> {
-  const [cards, preferences, today] = await Promise.all([
-    repo.getAllCardStates(),
-    repo.getPreferences(),
-    repo.getReviewHistory({ since: startOfLocalDay(new Date()) }),
-  ]);
+  const [cards, preferences, today, saved, recitations, recitationDraft] =
+    await Promise.all([
+      repo.getAllCardStates(),
+      repo.getPreferences(),
+      repo.getReviewHistory({ since: startOfLocalDay(new Date()) }),
+      repo.getSaved(),
+      repo.getRecitations(),
+      repo.getRecitationDraft(),
+    ]);
   return {
     status: "ready",
     ...splitByType(cards),
     preferences,
     reviewsToday: today.length,
     lastActivityAt: latestActivity(cards),
+    saved: savedById(saved),
+    recitations,
+    recitationDraft,
   };
 }
 
@@ -111,7 +136,11 @@ export function ProgressProvider({
     preferences: { ...DEFAULT_PREFERENCES, theme: readStoredThemeSafely() },
     reviewsToday: 0,
     lastActivityAt: null,
+    saved: new Map(),
+    recitations: [],
+    recitationDraft: null,
   }));
+  const [changeCount, setChangeCount] = useState(0);
   const channel = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
@@ -153,6 +182,12 @@ export function ProgressProvider({
     channel.current?.postMessage("changed");
   }, []);
 
+  /** After saving something that syncs. */
+  const changed = useCallback(() => {
+    setChangeCount((count) => count + 1);
+    notifyOtherTabs();
+  }, [notifyOtherTabs]);
+
   /** Re-reads everything after a bulk change such as an import. */
   const reload = useCallback(async () => {
     const next = await readState(repo);
@@ -162,18 +197,20 @@ export function ProgressProvider({
   }, [repo, notifyOtherTabs]);
 
   const introduce = useCallback(
-    async (nameId: string, cardType: CardType = "meaning") => {
-      const card = await scheduler.introduce(nameId, new Date(), cardType);
-      const key = mapKey(cardType);
+    async (nameId: string) => {
+      const created = splitByType(
+        await scheduler.introduceName(nameId, new Date()),
+      );
       setState((prev) => ({
         ...prev,
-        [key]: new Map(prev[key]).set(nameId, card),
-        lastActivityAt: card.introducedAt,
+        cards: new Map([...prev.cards, ...created.cards]),
+        nameCards: new Map([...prev.nameCards, ...created.nameCards]),
+        lastActivityAt: new Date().toISOString(),
       }));
-      notifyOtherTabs();
+      changed();
       requestPersistentStorage();
     },
-    [scheduler, notifyOtherTabs],
+    [scheduler, changed],
   );
 
   const review = useCallback(
@@ -181,6 +218,7 @@ export function ProgressProvider({
       nameId: string,
       rating: ReviewRating,
       cardType: CardType = "meaning",
+      answerStyle?: AnswerStyle,
     ): Promise<ReviewResult> => {
       const key = mapKey(cardType);
       // A name card is created by its first answer; scheduler.introduce is
@@ -191,7 +229,12 @@ export function ProgressProvider({
           ? await scheduler.introduce(nameId, new Date(), cardType)
           : undefined);
       if (!card) throw new Error(`No ${cardType} card for ${nameId}`);
-      const result = await scheduler.recordReview(card.id, rating, new Date());
+      const result = await scheduler.recordReview(
+        card.id,
+        rating,
+        new Date(),
+        answerStyle,
+      );
       setState((prev) => ({
         ...prev,
         [key]: new Map(prev[key]).set(nameId, {
@@ -201,10 +244,10 @@ export function ProgressProvider({
         reviewsToday: prev.reviewsToday + 1,
         lastActivityAt: result.reviewedAt,
       }));
-      notifyOtherTabs();
+      changed();
       return result;
     },
-    [scheduler, state, notifyOtherTabs],
+    [scheduler, state, changed],
   );
 
   const preview = useCallback(
@@ -230,14 +273,76 @@ export function ProgressProvider({
       if (state.status !== "ready") return;
       try {
         await repo.savePreferences(next);
-        notifyOtherTabs();
+        changed();
       } catch (error) {
         setState((prev) => ({ ...prev, preferences: previous }));
         if (patch.theme) applyTheme(previous.theme);
         throw error;
       }
     },
-    [repo, state.preferences, state.status, notifyOtherTabs],
+    [repo, state.preferences, state.status, changed],
+  );
+
+  const setSaved = useCallback(
+    async (nameIds: readonly string[], saved: boolean) => {
+      const updatedAt = new Date().toISOString();
+      const entries = nameIds.map((nameId) => ({ nameId, saved, updatedAt }));
+      await repo.putSaved(entries);
+      setState((prev) => {
+        const next = new Map(prev.saved);
+        for (const entry of entries) {
+          if (saved) next.set(entry.nameId, entry);
+          else next.delete(entry.nameId);
+        }
+        return { ...prev, saved: next };
+      });
+      changed();
+    },
+    [repo, changed],
+  );
+
+  const recordRecitation = useCallback(
+    async ({ scope, missed }: NewRecitation) => {
+      const result: RecitationResult = {
+        id: createId(),
+        completedAt: new Date().toISOString(),
+        scope,
+        total: scoreRecitation(scope, missed).total,
+        missed,
+      };
+      await repo.addRecitation(result);
+      setState((prev) => ({
+        ...prev,
+        recitations: [result, ...prev.recitations],
+        recitationDraft: null,
+      }));
+      changed();
+    },
+    [repo, changed],
+  );
+
+  const saveRecitationDraft = useCallback(
+    async (recitationDraft: RecitationDraft | null) => {
+      await repo.saveRecitationDraft(recitationDraft);
+      setState((prev) => ({ ...prev, recitationDraft }));
+      notifyOtherTabs();
+    },
+    [repo, notifyOtherTabs],
+  );
+
+  const sync = useMemo<SyncStorage>(
+    () => ({
+      getSyncSettings: () => repo.getSyncSettings(),
+      saveSyncSettings: (settings) => repo.saveSyncSettings(settings),
+      patchSyncSettings: (code, patch) => repo.patchSyncSettings(code, patch),
+      exportSnapshot: () => repo.exportSnapshot(),
+      mergeSnapshot: async (remote, code) => {
+        const merged = await repo.mergeSnapshot(remote, code);
+        if (merged) await reload();
+        return merged;
+      },
+    }),
+    [repo, reload],
   );
 
   const loadHistory = useCallback(() => repo.getReviewHistory(), [repo]);
@@ -267,11 +372,16 @@ export function ProgressProvider({
       review,
       preview,
       updatePreferences,
+      setSaved,
+      recordRecitation,
+      saveRecitationDraft,
       loadHistory,
       exportSnapshot,
       replaceProgress,
       getRollbackSavedAt,
       restoreRollback,
+      changeCount,
+      sync,
     }),
     [
       state,
@@ -279,11 +389,16 @@ export function ProgressProvider({
       review,
       preview,
       updatePreferences,
+      setSaved,
+      recordRecitation,
+      saveRecitationDraft,
       loadHistory,
       exportSnapshot,
       replaceProgress,
       getRollbackSavedAt,
       restoreRollback,
+      changeCount,
+      sync,
     ],
   );
 

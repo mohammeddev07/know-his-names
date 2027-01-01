@@ -4,15 +4,18 @@ import { createCard } from "@/lib/learning/cards";
 import {
   completeIntroduction,
   completeRecall,
+  countReviews,
   currentStep,
   isSessionComplete,
   LEARN_AHEAD_MS,
-  remainingNewNameCardsToday,
+  remainingBacklogToday,
   remainingNewToday,
+  resolveAnswerStyle,
   REVIEW_SESSION_LIMIT,
   selectNewNames,
   selectReviewSteps,
   sessionLength,
+  shouldRepeatInLearn,
   shouldRepeatInSession,
   startLearnSession,
   startReviewSession,
@@ -127,21 +130,32 @@ describe("daily new-Name limit", () => {
 });
 
 describe("learning sessions", () => {
-  it("introduces each Name and recalls it after the next introduction", () => {
+  it("recalls each Name after the next introduction, then the meanings", () => {
     const session = startLearnSession(["a", "b", "c"]);
-    expect(session.queue.map((s) => `${s.kind}:${s.nameId}`)).toEqual([
-      "introduce:a",
-      "introduce:b",
-      "recall:a",
-      "introduce:c",
-      "recall:b",
-      "recall:c",
+    expect(
+      session.queue.map((s) =>
+        s.kind === "recall" ? `${s.cardType}:${s.nameId}` : `meet:${s.nameId}`,
+      ),
+    ).toEqual([
+      "meet:a",
+      "meet:b",
+      "name:a",
+      "meet:c",
+      "name:b",
+      "name:c",
+      "meaning:a",
+      "meaning:b",
+      "meaning:c",
     ]);
   });
 
   it("recalls a single Name straight after meeting it", () => {
     const session = startLearnSession(["a"]);
-    expect(session.queue.map((s) => s.kind)).toEqual(["introduce", "recall"]);
+    expect(session.queue.map((s) => s.kind)).toEqual([
+      "introduce",
+      "recall",
+      "recall",
+    ]);
   });
 
   it("is complete immediately when there is nothing to learn", () => {
@@ -155,15 +169,17 @@ describe("learning sessions", () => {
     expect(currentStep(session)).toEqual({
       kind: "recall",
       nameId: "a",
-      cardType: "meaning",
+      cardType: "name",
     });
     session = completeRecall(session, "good", false);
     session = completeRecall(session, "easy", false);
+    session = completeRecall(session, "good", false);
+    session = completeRecall(session, "good", false);
     expect(isSessionComplete(session)).toBe(true);
     expect(session.introduced).toEqual(["a", "b"]);
     expect(session.recalled).toEqual(["a", "b"]);
-    expect(session.ratings).toEqual({ again: 0, hard: 0, good: 1, easy: 1 });
-    expect(session.completed).toBe(4);
+    expect(session.ratings).toEqual({ again: 0, hard: 0, good: 3, easy: 1 });
+    expect(session.completed).toBe(6);
   });
 
   it("ignores an action that doesn't match the current step", () => {
@@ -258,9 +274,9 @@ describe("review steps by mode", () => {
     ).toEqual([]);
   });
 
-  it("interleaves both card types by due time in mixed mode, seeds last", () => {
+  it("puts due Names before due meanings in mixed mode, then the backlog", () => {
     const cards = cardsOf(
-      card("a", { due: minutes(-10) }),
+      card("a", { due: minutes(-100) }),
       card("b", { due: later }),
     );
     const nameCards = cardsOf(nameCard("a", { due: minutes(-30) }));
@@ -286,20 +302,70 @@ describe("review steps by mode", () => {
   });
 });
 
-describe("daily new name-card limit", () => {
-  it("subtracts name cards introduced today, never below zero", () => {
-    const yesterday = new Date(2026, 8, 12, 20, 0);
-    const nameCards = cardsOf(
-      nameCard("a", { introducedAt: yesterday }),
-      nameCard("b", { introducedAt: now }),
-    );
+describe("backlog of Names without a name card", () => {
+  const yesterday = new Date(2026, 8, 12, 20, 0);
+  const later = minutes(120);
+
+  it("is not used up by Names met in Learn today", () => {
+    // Met today: both cards were created together.
+    const cards = cardsOf(card("a"), card("b"), card("c"));
+    const nameCards = cardsOf(nameCard("a"), nameCard("b"), nameCard("c"));
     expect(
-      remainingNewNameCardsToday(nameCards, DEFAULT_PREFERENCES, now),
+      remainingBacklogToday(cards, nameCards, DEFAULT_PREFERENCES, now),
+    ).toBe(3);
+  });
+
+  it("counts older Names that started Name practice today", () => {
+    const old = { introducedAt: yesterday };
+    const cards = cardsOf(card("a", old), card("b", old));
+    expect(
+      remainingBacklogToday(
+        cards,
+        cardsOf(nameCard("a")),
+        DEFAULT_PREFERENCES,
+        now,
+      ),
     ).toBe(2);
-    const used = cardsOf(
-      ...["a", "b", "c", "d"].map((id) => nameCard(id, { introducedAt: now })),
+  });
+
+  it("keeps places in a full session, without hiding them from the count", () => {
+    const due = Array.from({ length: 30 }, (_, i) => `n${i}`);
+    const cards = cardsOf(
+      ...due.map((id) => card(id, { due: later })),
+      card("old", { introducedAt: yesterday, due: later }),
     );
-    expect(remainingNewNameCardsToday(used, DEFAULT_PREFERENCES, now)).toBe(0);
+    const nameCards = cardsOf(
+      ...due.map((id, i) => nameCard(id, { due: minutes(-i) })),
+    );
+    const args = [cards, nameCards, "mixed", DEFAULT_PREFERENCES, now] as const;
+    const steps = selectReviewSteps(...args);
+    expect(steps).toHaveLength(REVIEW_SESSION_LIMIT);
+    expect(steps.at(-1)).toEqual(nameTarget("old"));
+    expect(countReviews(...args)).toBe(31);
+  });
+});
+
+describe("answer style", () => {
+  it("moves from choices to unaided recall once a Name is in review", () => {
+    const learning = createCard(
+      "a",
+      schedule({ phase: "learning" }),
+      now,
+      "name",
+    );
+    expect(resolveAnswerStyle("auto", undefined)).toBe("choice");
+    expect(resolveAnswerStyle("auto", learning)).toBe("choice");
+    expect(resolveAnswerStyle("auto", nameCard("a"))).toBe("reveal");
+    expect(resolveAnswerStyle("choice", nameCard("a"))).toBe("choice");
+    expect(resolveAnswerStyle("reveal", learning)).toBe("reveal");
+  });
+});
+
+describe("shouldRepeatInLearn", () => {
+  it("repeats only forgotten or hard cards", () => {
+    expect(shouldRepeatInLearn("again", minutes(1), now)).toBe(true);
+    expect(shouldRepeatInLearn("hard", minutes(6), now)).toBe(true);
+    expect(shouldRepeatInLearn("good", minutes(10), now)).toBe(false);
   });
 });
 

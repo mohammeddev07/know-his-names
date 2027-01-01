@@ -49,6 +49,8 @@ const event = (
   resultingState: schedule(),
 });
 
+const noExtras = { preferencesUpdatedAt: null, recitations: [], saved: [] };
+
 beforeEach(() => {
   dbName = `test-${crypto.randomUUID()}`;
   repo = new IndexedDbProgressRepository(dbName);
@@ -176,8 +178,8 @@ describe("IndexedDbProgressRepository", () => {
       newNamesPerDay: 5,
       theme: "dark",
       showTransliteration: false,
-      reviewMode: "meaning",
-      nameAnswerStyle: "choice",
+      reviewMode: "mixed",
+      nameAnswerStyle: "auto",
     });
   });
 
@@ -202,6 +204,7 @@ describe("IndexedDbProgressRepository", () => {
       cards: [card("new")],
       reviews: [event("new-1", "new:meaning", "2026-09-12T09:00:00.000Z")],
       preferences: { ...DEFAULT_PREFERENCES, newNamesPerDay: 1 },
+      ...noExtras,
     });
     const replaced = await repo.exportSnapshot();
     expect(replaced.cards.map((c) => c.nameId)).toEqual(["new"]);
@@ -224,6 +227,7 @@ describe("IndexedDbProgressRepository", () => {
         cards: [{ ...card("bad"), schedule: { ...schedule(), reps: -1 } }],
         reviews: [],
         preferences: DEFAULT_PREFERENCES,
+        ...noExtras,
       }),
     ).rejects.toBeTruthy();
     expect((await repo.getAllCardStates()).map((c) => c.nameId)).toEqual([

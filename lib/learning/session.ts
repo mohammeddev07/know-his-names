@@ -2,7 +2,14 @@ import type { DivineName } from "@/lib/content/names";
 import type { ReviewRating } from "@/lib/srs/types";
 import { countIntroducedOn, getDueCards, type CardsByName } from "./progress";
 import { localDayKey } from "./dates";
-import type { CardType, ReviewMode, UserPreferences } from "./types";
+import type {
+  AnswerStyle,
+  CardState,
+  CardType,
+  NameAnswerStyle,
+  ReviewMode,
+  UserPreferences,
+} from "./types";
 
 /**
  * Pure learning-session logic. Components render a SessionState and call
@@ -67,29 +74,25 @@ export function remainingNewToday(
 }
 
 /**
- * Each Name is introduced, then recalled after the next introduction, so the
- * first retrieval happens soon but not immediately:
- * intro A, intro B, recall A, intro C, recall B, recall C.
+ * Names first, meanings second. Each Name is introduced, then recalled from
+ * its meaning after the next introduction, so the first retrieval is soon but
+ * not immediate; the meanings follow once every Name has been recalled:
+ * meet A, meet B, Name A, meet C, Name B, Name C, meanings A, B, C.
  */
 export function startLearnSession(nameIds: readonly string[]): SessionState {
+  const recall = (nameId: string, cardType: CardType): SessionStep => ({
+    kind: "recall",
+    nameId,
+    cardType,
+  });
   const queue: SessionStep[] = [];
   nameIds.forEach((nameId, i) => {
     queue.push({ kind: "introduce", nameId });
-    if (i > 0) {
-      queue.push({
-        kind: "recall",
-        nameId: nameIds[i - 1],
-        cardType: "meaning",
-      });
-    }
+    if (i > 0) queue.push(recall(nameIds[i - 1], "name"));
   });
-  if (nameIds.length > 0) {
-    queue.push({
-      kind: "recall",
-      nameId: nameIds[nameIds.length - 1],
-      cardType: "meaning",
-    });
-  }
+  const last = nameIds.at(-1);
+  if (last) queue.push(recall(last, "name"));
+  queue.push(...nameIds.map((nameId) => recall(nameId, "meaning")));
   return {
     mode: "learn",
     queue,
@@ -117,21 +120,30 @@ export function startReviewSession(
   };
 }
 
-/** How many new name cards the daily limit still allows today. */
-export function remainingNewNameCardsToday(
+/**
+ * How many more Names from the backlog (met for their meaning before Name
+ * practice existed) may start Name practice today. Names met in Learn get both
+ * cards at once and have their own limit, so learning never blocks the backlog.
+ */
+export function remainingBacklogToday(
+  cards: CardsByName,
   nameCards: CardsByName,
   preferences: UserPreferences,
   now: Date,
 ): number {
-  const startedToday = countIntroducedOn(nameCards.values(), localDayKey(now));
+  const fromBacklog = [...nameCards.values()].filter((nameCard) => {
+    const meaning = cards.get(nameCard.nameId);
+    return meaning && meaning.introducedAt < nameCard.introducedAt;
+  });
+  const startedToday = countIntroducedOn(fromBacklog, localDayKey(now));
   return Math.max(0, preferences.newNamesPerDay - startedToday);
 }
 
 /**
- * Cards for a review session in the chosen mode. Due cards come first, most
- * overdue first. In "name" and "mixed" modes, introduced Names that have no
- * name card yet follow as seeds (the card is created when first answered),
- * limited by the daily new-card allowance.
+ * Cards for a review session in the chosen mode: due Names, then due meanings,
+ * most overdue first within each. In "name" and "mixed" modes, Names without a
+ * name card follow (it is created by the first answer). Places are reserved
+ * for them, so a long queue of due cards can't hold them back for ever.
  */
 export function selectReviewSteps(
   cards: CardsByName,
@@ -141,21 +153,69 @@ export function selectReviewSteps(
   now: Date,
   limit = REVIEW_SESSION_LIMIT,
 ): ReviewTarget[] {
-  const pool = [
-    ...(mode === "name" ? [] : cards.values()),
-    ...(mode === "meaning" ? [] : nameCards.values()),
+  const dueTargets = (pool: CardsByName) =>
+    getDueCards(pool.values(), now).map(
+      ({ nameId, cardType }): ReviewTarget => ({ nameId, cardType }),
+    );
+  const due = [
+    ...(mode === "meaning" ? [] : dueTargets(nameCards)),
+    ...(mode === "name" ? [] : dueTargets(cards)),
   ];
-  const due: ReviewTarget[] = getDueCards(pool, now).map((card) => ({
-    nameId: card.nameId,
-    cardType: card.cardType,
-  }));
-  if (mode === "meaning") return due.slice(0, limit);
+  const backlog =
+    mode === "meaning"
+      ? []
+      : [...cards.keys()]
+          .filter((nameId) => !nameCards.has(nameId))
+          .slice(
+            0,
+            Math.min(
+              limit,
+              remainingBacklogToday(cards, nameCards, preferences, now),
+            ),
+          )
+          .map((nameId): ReviewTarget => ({ nameId, cardType: "name" }));
+  return [...due.slice(0, limit - backlog.length), ...backlog];
+}
 
-  const seeds = [...cards.keys()]
-    .filter((nameId) => !nameCards.has(nameId))
-    .slice(0, remainingNewNameCardsToday(nameCards, preferences, now))
-    .map((nameId): ReviewTarget => ({ nameId, cardType: "name" }));
-  return [...due, ...seeds].slice(0, limit);
+/** Everything a review in this mode would work through today, without the session limit. */
+export function countReviews(
+  cards: CardsByName,
+  nameCards: CardsByName,
+  mode: ReviewMode,
+  preferences: UserPreferences,
+  now: Date,
+): number {
+  return selectReviewSteps(cards, nameCards, mode, preferences, now, Infinity)
+    .length;
+}
+
+/** The cards a review mode schedules. */
+export function cardsInMode(
+  cards: CardsByName,
+  nameCards: CardsByName,
+  mode: ReviewMode,
+): CardState[] {
+  return [
+    ...(mode === "meaning" ? [] : nameCards.values()),
+    ...(mode === "name" ? [] : cards.values()),
+  ];
+}
+
+/** Whether this answer offers choices or asks for unaided recall. */
+export function resolveAnswerStyle(
+  preference: NameAnswerStyle,
+  nameCard: CardState | undefined,
+): AnswerStyle {
+  if (preference !== "auto") return preference;
+  return nameCard?.schedule.phase === "review" ? "reveal" : "choice";
+}
+
+/** Practises one Name both ways, the Name first. */
+export function bothCards(nameId: string): ReviewTarget[] {
+  return [
+    { nameId, cardType: "name" },
+    { nameId, cardType: "meaning" },
+  ];
 }
 
 export function currentStep(state: SessionState): SessionStep | undefined {
@@ -179,6 +239,21 @@ export function completeIntroduction(state: SessionState): SessionState {
 
 export function shouldRepeatInSession(nextDue: Date, now: Date): boolean {
   return nextDue.getTime() - now.getTime() <= LEARN_AHEAD_MS;
+}
+
+/**
+ * In Learn, only a forgotten or hard card comes round again. One answered well
+ * returns in a later review, which keeps the first session short.
+ */
+export function shouldRepeatInLearn(
+  rating: ReviewRating,
+  nextDue: Date,
+  now: Date,
+): boolean {
+  return (
+    (rating === "again" || rating === "hard") &&
+    shouldRepeatInSession(nextDue, now)
+  );
 }
 
 export function completeRecall(

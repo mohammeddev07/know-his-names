@@ -7,7 +7,7 @@ import type { ReviewMode } from "@/lib/learning/types";
 
 /** Changing mode re-plans the session, which rebuilds the picker; `key` mimics that. */
 function Rebuilt() {
-  const [mode, setMode] = useState<ReviewMode>("meaning");
+  const [mode, setMode] = useState<ReviewMode>("name");
   return <ModePicker key={mode} value={mode} onChange={setMode} />;
 }
 
@@ -15,14 +15,14 @@ describe("ModePicker", () => {
   it("keeps keyboard focus on the chosen mode after the session is rebuilt", async () => {
     const user = userEvent.setup();
     render(<Rebuilt />);
-    await user.click(screen.getByRole("radio", { name: "Name" }));
-    await waitFor(() =>
-      expect(screen.getByRole("radio", { name: "Name" })).toHaveFocus(),
-    );
-    // Arrow keys keep working from there.
-    await user.keyboard("{ArrowRight}");
+    await user.click(screen.getByRole("radio", { name: "Mixed" }));
     await waitFor(() =>
       expect(screen.getByRole("radio", { name: "Mixed" })).toHaveFocus(),
+    );
+    // Arrow keys keep working from there.
+    await user.keyboard("{ArrowLeft}");
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: "Meaning" })).toHaveFocus(),
     );
   });
 });

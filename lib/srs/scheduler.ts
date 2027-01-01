@@ -2,7 +2,9 @@ import { createId } from "@/lib/id";
 import { createCard } from "@/lib/learning/cards";
 import { getDueCards } from "@/lib/learning/progress";
 import {
+  CARD_TYPES,
   cardIdFor,
+  type AnswerStyle,
   type CardState,
   type CardType,
   type ReviewEvent,
@@ -42,10 +44,23 @@ export class FsrsReviewScheduler implements ReviewScheduler {
     return card;
   }
 
+  async introduceName(nameId: string, now: Date): Promise<CardState[]> {
+    const cards = await Promise.all(
+      CARD_TYPES.map(
+        async (cardType) =>
+          (await this.repository.getCardState(cardIdFor(nameId, cardType))) ??
+          createCard(nameId, createSchedule(now), now, cardType),
+      ),
+    );
+    await this.repository.saveCardStates(cards);
+    return cards;
+  }
+
   async recordReview(
     cardId: string,
     rating: ReviewRating,
     reviewedAt: Date,
+    answerStyle?: AnswerStyle,
   ): Promise<ReviewResult> {
     const card = await this.repository.getCardState(cardId);
     if (!card) throw new Error(`No card with id "${cardId}"`);
@@ -57,6 +72,7 @@ export class FsrsReviewScheduler implements ReviewScheduler {
       rating,
       previousState: card.schedule,
       resultingState: next,
+      ...(answerStyle && { answerStyle }),
     };
     await this.repository.saveReview({ ...card, schedule: next }, event);
     return {

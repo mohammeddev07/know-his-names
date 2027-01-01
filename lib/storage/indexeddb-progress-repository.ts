@@ -1,32 +1,57 @@
 import {
   DEFAULT_PREFERENCES,
   type CardState,
+  type RecitationDraft,
+  type RecitationResult,
   type ReviewEvent,
+  type SavedName,
   type UserPreferences,
 } from "@/lib/learning/types";
+import { canonical, mergeSnapshots, sharedPreferencesDiffer } from "./merge";
 import {
   StorageUnavailableError,
   type ProgressRepository,
   type ProgressSnapshot,
   type ReviewHistoryQuery,
+  type SyncSettings,
 } from "./progress-repository";
 import {
   cardStateSchema,
   preferencesSchema,
+  recitationDraftSchema,
+  recitationSchema,
   reviewEventSchema,
+  savedNameSchema,
+  syncSettingsSchema,
 } from "./records";
 
-const DB_VERSION = 1;
+/** v2 added recitations and saved Names; existing stores are unchanged. */
+const DB_VERSION = 2;
 const CARDS = "cards";
 const REVIEWS = "reviews";
 const META = "meta";
+const RECITATIONS = "recitations";
+const SAVED = "saved";
+const PROGRESS_STORES = [CARDS, REVIEWS, META, RECITATIONS, SAVED];
 const PREFERENCES_KEY = "preferences";
 const ROLLBACK_KEY = "rollback";
+const DRAFT_KEY = "recitation-draft";
+const SYNC_KEY = "sync";
 
 interface RollbackRecord {
   key: typeof ROLLBACK_KEY;
   savedAt: string;
-  snapshot: { cards: unknown[]; reviews: unknown[]; preferences: unknown };
+  snapshot: StoredProgress;
+}
+
+/** Progress as stored. Fields added in v2 are missing from older rollbacks. */
+interface StoredProgress {
+  cards: unknown[];
+  reviews: unknown[];
+  preferences: unknown;
+  preferencesUpdatedAt?: string | null;
+  recitations?: unknown[];
+  saved?: unknown[];
 }
 
 function request<T>(req: IDBRequest<T>): Promise<T> {
@@ -70,6 +95,12 @@ function openDatabase(name: string): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(META)) {
         db.createObjectStore(META, { keyPath: "key" });
       }
+      if (!db.objectStoreNames.contains(RECITATIONS)) {
+        db.createObjectStore(RECITATIONS, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(SAVED)) {
+        db.createObjectStore(SAVED, { keyPath: "nameId" });
+      }
     };
     open.onsuccess = () => {
       const db = open.result;
@@ -102,6 +133,11 @@ function keepValid<T>(
 
 const parseCard = (value: unknown) => cardStateSchema.safeParse(value);
 const parseReview = (value: unknown) => reviewEventSchema.safeParse(value);
+const parseRecitation = (value: unknown) => recitationSchema.safeParse(value);
+const parseSaved = (value: unknown) => savedNameSchema.safeParse(value);
+
+const newestFirst = (a: RecitationResult, b: RecitationResult) =>
+  a.completedAt < b.completedAt ? 1 : a.completedAt > b.completedAt ? -1 : 0;
 
 function readPreferences(raw: unknown): UserPreferences {
   const stored = raw && typeof raw === "object" ? raw : {};
@@ -179,9 +215,14 @@ export class IndexedDbProgressRepository implements ProgressRepository {
   }
 
   async saveCardState(state: CardState): Promise<void> {
-    const record = assertValid(cardStateSchema, state);
+    await this.saveCardStates([state]);
+  }
+
+  async saveCardStates(states: readonly CardState[]): Promise<void> {
+    const records = states.map((s) => assertValid(cardStateSchema, s));
     await this.run([CARDS], "readwrite", async (tx) => {
-      await request(tx.objectStore(CARDS).put(record));
+      const store = tx.objectStore(CARDS);
+      await Promise.all(records.map((record) => request(store.put(record))));
     });
   }
 
@@ -227,52 +268,215 @@ export class IndexedDbProgressRepository implements ProgressRepository {
   async savePreferences(preferences: UserPreferences): Promise<void> {
     const value = assertValid(preferencesSchema, preferences);
     await this.run([META], "readwrite", async (tx) => {
-      await request(tx.objectStore(META).put({ key: PREFERENCES_KEY, value }));
+      const store = tx.objectStore(META);
+      const current = await request(store.get(PREFERENCES_KEY));
+      const changed = sharedPreferencesDiffer(
+        readPreferences(current?.value),
+        value,
+      );
+      await request(
+        store.put({
+          key: PREFERENCES_KEY,
+          value,
+          updatedAt: changed
+            ? new Date().toISOString()
+            : (current?.updatedAt ?? null),
+        }),
+      );
+    });
+  }
+
+  async getRecitations(): Promise<RecitationResult[]> {
+    const raw = await this.run([RECITATIONS], "readonly", (tx) =>
+      request(tx.objectStore(RECITATIONS).getAll()),
+    );
+    return keepValid(raw, parseRecitation, "recitation").sort(newestFirst);
+  }
+
+  async addRecitation(result: RecitationResult): Promise<void> {
+    const record = assertValid(recitationSchema, result);
+    await this.run([RECITATIONS, META], "readwrite", async (tx) => {
+      await request(tx.objectStore(RECITATIONS).add(record));
+      await request(tx.objectStore(META).delete(DRAFT_KEY));
+    });
+  }
+
+  async getRecitationDraft(): Promise<RecitationDraft | null> {
+    const record = await this.run([META], "readonly", (tx) =>
+      request(tx.objectStore(META).get(DRAFT_KEY)),
+    );
+    const result = recitationDraftSchema.safeParse(record?.value);
+    return result.success ? result.data : null;
+  }
+
+  async saveRecitationDraft(draft: RecitationDraft | null): Promise<void> {
+    const value = draft && assertValid(recitationDraftSchema, draft);
+    await this.run([META], "readwrite", async (tx) => {
+      await putMeta(tx, DRAFT_KEY, value);
+    });
+  }
+
+  async getSaved(): Promise<SavedName[]> {
+    const raw = await this.run([SAVED], "readonly", (tx) =>
+      request(tx.objectStore(SAVED).getAll()),
+    );
+    return keepValid(raw, parseSaved, "saved Name");
+  }
+
+  async putSaved(entries: readonly SavedName[]): Promise<void> {
+    const records = entries.map((e) => assertValid(savedNameSchema, e));
+    await this.run([SAVED], "readwrite", async (tx) => {
+      const store = tx.objectStore(SAVED);
+      await Promise.all(records.map((record) => request(store.put(record))));
+    });
+  }
+
+  async getSyncSettings(): Promise<SyncSettings | null> {
+    return this.run([META], "readonly", readSync);
+  }
+
+  async saveSyncSettings(settings: SyncSettings | null): Promise<void> {
+    const value = settings && assertValid(syncSettingsSchema, settings);
+    await this.run([META], "readwrite", async (tx) => {
+      await putMeta(tx, SYNC_KEY, value);
+    });
+  }
+
+  async patchSyncSettings(
+    code: string,
+    patch: Partial<Omit<SyncSettings, "code">>,
+  ): Promise<boolean> {
+    return this.run([META], "readwrite", async (tx) => {
+      const current = await readSync(tx);
+      if (!current?.enabled || current.code !== code) return false;
+      const value = assertValid(syncSettingsSchema, { ...current, ...patch });
+      await putMeta(tx, SYNC_KEY, value);
+      return true;
+    });
+  }
+
+  async mergeSnapshot(
+    remote: ProgressSnapshot,
+    syncCode: string,
+  ): Promise<boolean | null> {
+    return this.run(PROGRESS_STORES, "readwrite", async (tx) => {
+      const sync = await readSync(tx);
+      if (!sync?.enabled || sync.code !== syncCode) return null;
+
+      const local = await readSnapshot(tx);
+      const merged = mergeSnapshots(local, remote);
+      // Only records that changed are written, so an unreadable local record
+      // is left where it is rather than lost.
+      const writes: Promise<unknown>[] = [];
+      const putChanged = <T>(
+        store: string,
+        before: readonly T[],
+        after: readonly T[],
+        keyOf: (item: T) => string,
+        schema: { parse(value: unknown): T },
+      ) => {
+        const known = new Map(before.map((i) => [keyOf(i), canonical(i)]));
+        for (const item of after) {
+          if (known.get(keyOf(item)) === canonical(item)) continue;
+          const record = assertValid(schema, item);
+          writes.push(request(tx.objectStore(store).put(record)));
+        }
+      };
+      putChanged(
+        CARDS,
+        local.cards,
+        merged.cards,
+        (c) => c.id,
+        cardStateSchema,
+      );
+      putChanged(
+        REVIEWS,
+        local.reviews,
+        merged.reviews,
+        (r) => r.id,
+        reviewEventSchema,
+      );
+      putChanged(
+        RECITATIONS,
+        local.recitations,
+        merged.recitations,
+        (r) => r.id,
+        recitationSchema,
+      );
+      putChanged(
+        SAVED,
+        local.saved,
+        merged.saved,
+        (s) => s.nameId,
+        savedNameSchema,
+      );
+      if (
+        merged.preferencesUpdatedAt !== local.preferencesUpdatedAt ||
+        sharedPreferencesDiffer(merged.preferences, local.preferences)
+      ) {
+        writes.push(
+          request(
+            tx.objectStore(META).put({
+              key: PREFERENCES_KEY,
+              value: assertValid(preferencesSchema, merged.preferences),
+              updatedAt: merged.preferencesUpdatedAt,
+            }),
+          ),
+        );
+      }
+      await Promise.all(writes);
+      return writes.length > 0;
     });
   }
 
   async exportSnapshot(): Promise<ProgressSnapshot> {
-    return this.run([CARDS, REVIEWS, META], "readonly", async (tx) => {
-      const [cards, reviews, prefs] = await Promise.all([
-        request(tx.objectStore(CARDS).getAll()),
-        request(tx.objectStore(REVIEWS).getAll()),
-        request(tx.objectStore(META).get(PREFERENCES_KEY)),
-      ]);
-      return {
-        cards: keepValid(cards, parseCard, "card"),
-        reviews: keepValid(reviews, parseReview, "review").sort(byReviewedAt),
-        preferences: readPreferences(prefs?.value),
-      };
-    });
+    return this.run(PROGRESS_STORES, "readonly", readSnapshot);
   }
 
   async replaceAll(snapshot: ProgressSnapshot): Promise<void> {
-    const cards = snapshot.cards.map((c) => assertValid(cardStateSchema, c));
-    const reviews = snapshot.reviews.map((r) =>
-      assertValid(reviewEventSchema, r),
-    );
-    const preferences = assertValid(preferencesSchema, snapshot.preferences);
+    const next: StoredProgress = {
+      cards: snapshot.cards.map((c) => assertValid(cardStateSchema, c)),
+      reviews: snapshot.reviews.map((r) => assertValid(reviewEventSchema, r)),
+      preferences: assertValid(preferencesSchema, snapshot.preferences),
+      preferencesUpdatedAt: snapshot.preferencesUpdatedAt,
+      recitations: snapshot.recitations.map((r) =>
+        assertValid(recitationSchema, r),
+      ),
+      saved: snapshot.saved.map((s) => assertValid(savedNameSchema, s)),
+    };
 
-    await this.run([CARDS, REVIEWS, META], "readwrite", async (tx) => {
-      const cardStore = tx.objectStore(CARDS);
-      const reviewStore = tx.objectStore(REVIEWS);
+    await this.run(PROGRESS_STORES, "readwrite", async (tx) => {
       const metaStore = tx.objectStore(META);
-      const [currentCards, currentReviews, currentPrefs] = await Promise.all([
-        request(cardStore.getAll()),
-        request(reviewStore.getAll()),
-        request(metaStore.get(PREFERENCES_KEY)),
-      ]);
+      const [cards, reviews, recitations, saved, prefs, sync] =
+        await Promise.all([
+          request(tx.objectStore(CARDS).getAll()),
+          request(tx.objectStore(REVIEWS).getAll()),
+          request(tx.objectStore(RECITATIONS).getAll()),
+          request(tx.objectStore(SAVED).getAll()),
+          request(metaStore.get(PREFERENCES_KEY)),
+          readSync(tx),
+        ]);
       const rollback: RollbackRecord = {
         key: ROLLBACK_KEY,
         savedAt: new Date().toISOString(),
         snapshot: {
-          cards: currentCards,
-          reviews: currentReviews,
-          preferences: currentPrefs?.value ?? null,
+          cards,
+          reviews,
+          recitations,
+          saved,
+          preferences: prefs?.value ?? null,
+          preferencesUpdatedAt: prefs?.updatedAt ?? null,
         },
       };
       await request(metaStore.put(rollback));
-      await writeAll(tx, { cards, reviews, preferences });
+      await writeAll(tx, next);
+      if (sync) {
+        await putMeta(tx, SYNC_KEY, {
+          ...sync,
+          enabled: false,
+          offReason: "import",
+        } satisfies SyncSettings);
+      }
     });
   }
 
@@ -284,7 +488,7 @@ export class IndexedDbProgressRepository implements ProgressRepository {
   }
 
   async restoreRollback(): Promise<void> {
-    await this.run([CARDS, REVIEWS, META], "readwrite", async (tx) => {
+    await this.run(PROGRESS_STORES, "readwrite", async (tx) => {
       const metaStore = tx.objectStore(META);
       const record = (await request(metaStore.get(ROLLBACK_KEY))) as
         RollbackRecord | undefined;
@@ -295,20 +499,59 @@ export class IndexedDbProgressRepository implements ProgressRepository {
   }
 }
 
-async function writeAll(
-  tx: IDBTransaction,
-  data: { cards: unknown[]; reviews: unknown[]; preferences: unknown },
-) {
-  const cardStore = tx.objectStore(CARDS);
-  const reviewStore = tx.objectStore(REVIEWS);
+async function readSnapshot(tx: IDBTransaction): Promise<ProgressSnapshot> {
+  const [cards, reviews, recitations, saved, prefs] = await Promise.all([
+    request(tx.objectStore(CARDS).getAll()),
+    request(tx.objectStore(REVIEWS).getAll()),
+    request(tx.objectStore(RECITATIONS).getAll()),
+    request(tx.objectStore(SAVED).getAll()),
+    request(tx.objectStore(META).get(PREFERENCES_KEY)),
+  ]);
+  return {
+    cards: keepValid(cards, parseCard, "card"),
+    reviews: keepValid(reviews, parseReview, "review").sort(byReviewedAt),
+    recitations: keepValid(recitations, parseRecitation, "recitation").sort(
+      newestFirst,
+    ),
+    saved: keepValid(saved, parseSaved, "saved Name"),
+    preferences: readPreferences(prefs?.value),
+    preferencesUpdatedAt: prefs?.updatedAt ?? null,
+  };
+}
+
+async function readSync(tx: IDBTransaction): Promise<SyncSettings | null> {
+  const record = await request(tx.objectStore(META).get(SYNC_KEY));
+  const result = syncSettingsSchema.safeParse(record?.value);
+  return result.success ? result.data : null;
+}
+
+/** Saves a value under a meta key, or removes the key when it is null. */
+async function putMeta(tx: IDBTransaction, key: string, value: unknown) {
+  const store = tx.objectStore(META);
+  if (value === null) await request(store.delete(key));
+  else await request(store.put({ key, value }));
+}
+
+async function writeAll(tx: IDBTransaction, data: StoredProgress) {
+  const replace = async (name: string, records: unknown[] | undefined) => {
+    if (!records) return;
+    const store = tx.objectStore(name);
+    await request(store.clear());
+    await Promise.all(records.map((record) => request(store.put(record))));
+  };
   const metaStore = tx.objectStore(META);
-  await Promise.all([request(cardStore.clear()), request(reviewStore.clear())]);
   await Promise.all([
-    ...data.cards.map((card) => request(cardStore.put(card))),
-    ...data.reviews.map((review) => request(reviewStore.add(review))),
+    replace(CARDS, data.cards),
+    replace(REVIEWS, data.reviews),
+    replace(RECITATIONS, data.recitations),
+    replace(SAVED, data.saved),
     data.preferences
       ? request(
-          metaStore.put({ key: PREFERENCES_KEY, value: data.preferences }),
+          metaStore.put({
+            key: PREFERENCES_KEY,
+            value: data.preferences,
+            updatedAt: data.preferencesUpdatedAt ?? null,
+          }),
         )
       : request(metaStore.delete(PREFERENCES_KEY)),
   ]);
