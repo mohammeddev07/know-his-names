@@ -2,31 +2,37 @@ import type { NextConfig } from "next";
 
 // A per-build identifier. The service worker is registered with it so every
 // deploy installs a fresh worker and discards the previous build's caches.
-const buildId =
-  process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ?? Date.now().toString(36);
+const commit =
+  process.env.VERCEL_GIT_COMMIT_SHA ||
+  process.env.CF_PAGES_COMMIT_SHA ||
+  process.env.GITHUB_SHA;
+const buildId = commit?.slice(0, 12) || Date.now().toString(36);
 
-// Set by the GitHub Pages review-deployment workflow (see
-// docs/deployment.md § Scholar Review Deployment). Unset for the normal
-// Vercel/Node.js production build, which is unaffected by any of this.
+// Both static hosts are described in docs/deployment.md. Neither flag is set
+// for the normal Vercel/Node.js build, which is unaffected by any of this.
+// GITHUB_PAGES is set by the review-deployment workflow, STATIC_EXPORT by
+// `npm run build:cf`.
 const isGithubPagesBuild = process.env.GITHUB_PAGES === "true";
+const isStaticExport =
+  isGithubPagesBuild || process.env.STATIC_EXPORT === "true";
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   devIndicators: false,
-  ...(isGithubPagesBuild
+  ...(isStaticExport
     ? {
-        // GitHub Pages only serves static files: no server, no headers(),
-        // no next/image optimization endpoint. basePath makes next/link,
-        // next/image and Next's own asset URLs resolve under the project
-        // site's `/<repo>` sub-path. trailingSlash emits `<route>/index.html`
-        // for every page, which every static file server (GitHub Pages
-        // included) resolves unambiguously for a directory request — the
-        // default flat `<route>.html` output relies on GitHub Pages'
-        // extensionless-file resolution instead, which is harder to verify.
+        // A static host only serves files: no server, no headers(), no
+        // next/image optimization endpoint. basePath makes next/link,
+        // next/image and Next's own asset URLs resolve under a GitHub project
+        // site's `/<repo>` sub-path. On GitHub Pages, trailingSlash emits
+        // `<route>/index.html` for every page, which any static file server
+        // resolves unambiguously for a directory request. Cloudflare serves
+        // the default `<route>.html` at `/<route>` with no redirect, so its
+        // URLs match the sitemap and the pages saved for offline use.
         output: "export",
         basePath,
-        trailingSlash: true,
+        trailingSlash: isGithubPagesBuild,
         images: { unoptimized: true },
       }
     : {}),
@@ -36,7 +42,8 @@ const nextConfig: NextConfig = {
   },
   // Unsupported by `output: "export"` (see static-exports docs); the
   // security headers below only apply to the Vercel/Node.js deployment.
-  ...(isGithubPagesBuild
+  // Cloudflare gets its own from scripts/write-cloudflare-headers.mjs.
+  ...(isStaticExport
     ? {}
     : {
         async headers() {

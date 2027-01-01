@@ -1,9 +1,8 @@
 name: Scholar review deployment (GitHub Pages)
 
 # Temporary, manually-triggered deployment so qualified reviewers can use the
-# app and review the Phase 10 religious content (see docs/content-review.md).
-# This is NOT the final production launch — see docs/deployment.md for the
-# Vercel instructions used for that.
+# app and review the religious content (see docs/content-review.md). This is NOT
+# the production launch — see docs/deployment.md for that.
 on:
   workflow_dispatch: {}
 

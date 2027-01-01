@@ -9,13 +9,14 @@
  * - /_next/static assets: cache first (their URLs change with their content).
  * - Next.js data (RSC) requests: network only. Offline they fail, and Next.js
  *   falls back to a full page load, which the page cache then serves.
+ * - The sync API (/api/) is never touched: its responses must not be cached.
  * - Learning progress lives in IndexedDB and never passes through here.
  */
 
 const VERSION = new URL(self.location.href).searchParams.get("v") || "dev";
 const PAGES = `khn-pages-${VERSION}`;
 const ASSETS = `khn-assets-${VERSION}`;
-// Works both at the domain root (Vercel) and under a sub-path (a GitHub
+// Works both at the domain root (Cloudflare, Vercel) and under a sub-path (a GitHub
 // Pages project site), since the worker's own URL already carries it.
 const BASE_PATH = self.location.pathname.replace(/\/sw\.js$/, "");
 const SW_PATH = `${BASE_PATH}/sw.js`;
@@ -23,6 +24,9 @@ const CORE_ROUTES = [
   "/",
   "/learn",
   "/review",
+  "/practice",
+  "/practice/recite",
+  "/practice/list",
   "/explore",
   "/progress",
   "/settings",
@@ -162,6 +166,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith(`${BASE_PATH}/api/`)) return;
   if (request.headers.get("RSC") === "1" || url.searchParams.has("_rsc"))
     return;
 
