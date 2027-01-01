@@ -104,6 +104,18 @@ describe("backup serialisation", () => {
 });
 
 describe("backup validation", () => {
+  it("accepts its own export after years of daily reviews", () => {
+    const base = snapshot();
+    // About 25 reviews a day for more than three years.
+    const reviews = Array.from({ length: 30_000 }, (_, i) => ({
+      ...base.reviews[0],
+      id: crypto.randomUUID(),
+      reviewedAt: new Date(now.getTime() + i * 60_000).toISOString(),
+    }));
+    const file = serializeBackup(createBackup({ ...base, reviews }, now));
+    expect(parseBackup(file).summary.reviews).toBe(30_000);
+  });
+
   it("rejects files that aren't JSON", () => {
     expect(errorCode("{ not json")).toBe("not-json");
     expect(errorCode("")).toBe("not-json");

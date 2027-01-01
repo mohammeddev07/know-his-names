@@ -21,7 +21,8 @@ import {
 export const BACKUP_FORMAT = "know-his-names-backup";
 export const BACKUP_SCHEMA_VERSION = 2;
 const SUPPORTED_SCHEMA_VERSIONS: readonly number[] = [1, 2];
-export const MAX_BACKUP_BYTES = 5 * 1024 * 1024;
+/** Room for years of daily reviews: the app must accept its own exports. */
+export const MAX_BACKUP_BYTES = 32 * 1024 * 1024;
 
 /** v2 added recitations and saved Names, which v1 files simply lack. */
 const backupSchema = z.object({
@@ -100,7 +101,7 @@ export function createBackup(
 }
 
 export function serializeBackup(backup: BackupFile): string {
-  return `${JSON.stringify(backup, null, 2)}\n`;
+  return `${JSON.stringify(backup)}\n`;
 }
 
 /** know-his-names-backup-YYYY-MM-DD.json, using the learner's local date. */

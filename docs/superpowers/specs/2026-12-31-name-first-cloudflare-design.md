@@ -234,7 +234,7 @@ one conditional SQL statement so two writers can't both succeed.
 **Limits and abuse.** Ciphertext is capped at 1.5 MB. Above that the client
 omits the oldest review events from the upload; cards and local history are
 unaffected. Creating a vault is limited to 10 a day per network, using a
-daily-keyed hash of the IP address that is deleted after a day. Vaults unused
+daily-keyed hash of the IP address that is deleted when sync is next used on a later day. Vaults unused
 for 12 months are removed in small batches when new ones are created. If D1's
 daily quota runs out, sync pauses and learning continues.
 
